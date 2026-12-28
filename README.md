@@ -1,6 +1,6 @@
 # AERIS 羽境
 
-**[进入 3D 训练场](https://jiangzhhhh.github.io/badminton-elite/)**　·　[看 38 秒实机演示](https://github.com/jiangzhhhh/badminton-elite/releases/download/v2.0.0/AERIS-demo.mp4)　·　[下载离线版](https://github.com/jiangzhhhh/badminton-elite/releases/download/v2.0.0/AERIS-2.0.0.html)
+**[进入 3D 训练场](https://jiangzhhhh.github.io/badminton-elite/)**　·　[看 38 秒实机演示](https://jiangzhhhh.github.io/badminton-elite/releases/2.0.0/AERIS-demo.mp4)　·　[下载离线版](https://jiangzhhhh.github.io/badminton-elite/releases/2.0.0/AERIS-2.0.0.zip)
 
 同一颗球，先后撤再跳，和原地早跳，会有什么区别？在这座海边球馆里，可以把来球停住，改变站位、躯干和挥拍，再把两次尝试叠在一起看。
 
@@ -53,7 +53,7 @@
 
 ## 本地运行
 
-下载离线 HTML 后，可以直接用支持 WebGL 2 的现代桌面浏览器打开。游戏资源都打包在这个文件中。移动端推荐使用在线链接。音效在第一次操作后启用，最佳成绩保存在本机浏览器中。
+下载离线包后，先解压，再用支持 WebGL 2 的现代桌面浏览器打开里面的 HTML 文件。游戏资源都打包在这个文件中。移动端推荐使用在线链接。音效在第一次操作后启用，最佳成绩保存在本机浏览器中。
 
 修改源码时使用 Node.js 22 或更新版本、npm 和 Python 3。
 
