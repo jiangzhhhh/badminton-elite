@@ -42,7 +42,6 @@ function icon(kind){
    line(triangle);c.fillStyle=navy;c.fill(new Path2D(triangle))
  }else if(kind==='pause')line('M39 31V63 M57 31V63','white',10)
  else if(kind==='retry')line('M26 43 A22 22 0 1 1 30 60 M24 26L25 45L43 40',navy,7)
- else if(kind==='switch')line('M24 37H69L57 25 M72 57H27L39 69',navy,7)
  }
  const map=new T.CanvasTexture(image)
  map.colorSpace=T.SRGBColorSpace
@@ -73,8 +72,6 @@ export function hints(renderer,canvas,project){
    const playSize=96*scale,edge=playSize*.5+Math.max(18,28*scale)
    const active=paused||mode==='edit'||mode==='result'
    add(mode==='result'?'retry':active?'play':'pause','control',w-edge,h-edge,playSize*(active?1+.08*pulse:.82))
-   const margin=22+30*scale
-   add('switch','feed',margin,margin,66*scale)
    if(mode==='edit'){
      const [fx,fy]=project(a.x,0)
      const [rx,ry]=project(bat.x,bat.y,.22)

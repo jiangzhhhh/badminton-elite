@@ -3,6 +3,26 @@ export const netX=-2.76
 export const dt=1/240, decision=84, contact=168
 export const feeds=[['后场高球',.90,1.82,3.4],['头顶高球',0,2.16,3],['身前来球',-.52,1.89,2.65]]
 export const clamp=(x,a,b)=>Math.min(b,Math.max(a,x))
+// Choose a different incoming ball on each new serve. Replays bypass this.
+export function nextFeed(last,random=Math.random){
+ const choices=feeds.map((_,i)=>i).filter(i=>i!==last)
+ return choices[Math.floor(random()*choices.length)]??0
+}
+export const lastJumpTick=Math.round(.48/dt)
+// Plan only from the selected stance. Never look at the shuttle or contact result.
+export function stepThenJump(x){
+ if(!x)return 0
+ // Find the earliest preparation that leaves at most 8 cm of travel at takeoff.
+ let lo=0,hi=lastJumpTick
+ while(lo<hi){
+   const tick=Math.floor((lo+hi)/2)
+   const s=body(),plan={x,jump:tick*dt}
+   for(let i=1;i<=tick+48;i++)advance(s,plan,i*dt)
+   if(Math.abs(x-s.x)<=Math.min(.08,Math.abs(x)*.25))hi=tick
+   else lo=tick+1
+ }
+ return lo*dt
+}
 const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)}
 function fly(b,h){
  const d=.125*Math.hypot(b.u,b.v)

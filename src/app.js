@@ -1,8 +1,8 @@
-import {simulate,decision,dt,feeds,clamp,pose} from './sim.js'
+import {simulate,decision,dt,nextFeed,stepThenJump,lastJumpTick,clamp,pose} from './sim.js'
 import {view} from './view.js'
 
 const canvas=document.querySelector('canvas'),scene=view(canvas)
-const a={x:0,jump:Infinity,high:1,tilt:0,feed:0}
+const a={x:0,jump:Infinity,high:1,tilt:0,feed:null,manual:false}
 let preview,previewKey
 let trial,previous,mode,index,windup,drag,bat
 let dirty=true,paused=false,ctx
@@ -13,9 +13,9 @@ function tone(freq){
  g.gain.exponentialRampToValueAtTime(.0001,ctx.currentTime+.26)
  o.connect(g).connect(ctx.destination);o.start();o.stop(ctx.currentTime+.27)
 }
-function serve(change=0){
- if(change){
-   Object.assign(a,{x:0,high:1,jump:Infinity,feed:(a.feed+change+feeds.length)%feeds.length})
+function serve(repeat=false){
+ if(!repeat){
+   Object.assign(a,{x:0,high:1,jump:Infinity,tilt:0,manual:false,feed:nextFeed(a.feed)})
    previous=null
  }else if(mode==='result')previous=trial
  drag=null;mode='intro';paused=false;index=0;windup=-.46
@@ -49,7 +49,7 @@ function pick(x,y){
  const unit=scene.project(1,0)[0]-scene.project(0,0)[0]
  const near=(p,r)=>Math.hypot(x-p[0],y-p[1])<Math.max(30,r*unit)
  if(near(scene.project(bat.x,bat.y,.23),.235))return 'arm'
- for(const body of [trial.frames[decision],preview]){
+ for(const body of [preview,trial.frames[decision]]){
    if(!body)continue
    if(near(scene.project(body.x,body.y+.2),.39))return 'jump'
    if(near(scene.project(body.bat.x,body.bat.y,.23),.215))return 'arm'
@@ -63,35 +63,43 @@ canvas.onpointerdown=e=>{
  if(kind==='court')return
  if(window.AudioContext){ctx??=new AudioContext();if(ctx.state==='suspended')ctx.resume()}
  canvas.setPointerCapture(e.pointerId)
- drag={id:e.pointerId,x,y,kind,mode,start:{...a}}
+ drag={id:e.pointerId,x,y,kind,mode,time:e.timeStamp,start:{...a}}
 }
 canvas.onpointermove=e=>{
  if(e.pointerType==='mouse'&&!drag){
    const key=pick(e.clientX,e.clientY)
-   canvas.style.cursor=key==='court'?'default':['feed','control'].includes(key)?'pointer':'grab'
+   canvas.style.cursor=key==='court'?'default':key==='control'?'pointer':'grab'
  }
  if(!drag||drag.id!==e.pointerId||drag.mode!==mode)return
  const dx=e.clientX-drag.x,dy=e.clientY-drag.y
  if(!drag.moved&&Math.hypot(dx,dy)<6)return
  drag.moved=true
  const start=drag.start,delta=scene.x(e.clientX)-scene.x(drag.x)
- if(drag.kind==='feet')a.x=clamp(Math.round((start.x+delta)*20)/20,-1,1)
+ if(drag.kind==='feet'){
+   a.x=clamp(Math.round((start.x+delta)*20)/20,-1,1)
+   // A child can slide the shoes sideways and pull up in one gesture.
+   if(dy<-38)drag.lift=true
+   else if(dy>-10)drag.lift=false
+   if(!a.manual)a.jump=drag.lift||Number.isFinite(start.jump)?stepThenJump(a.x):Infinity
+ }
  if(drag.kind==='arm'){
    const unit=scene.project(1,0)[0]-scene.project(0,0)[0]
    a.high=clamp(start.high-dy/Math.max(52,unit*.42),0,1)
    a.tilt=clamp(start.tilt-delta*.48-dy/(unit*1.3),-.43,.66)
  }
  if(drag.kind==='jump'){
-   const next=dy<-20?(Number.isFinite(start.jump)?start.jump:0):dy>20?Infinity:start.jump
+   const next=dy<-20?(Number.isFinite(start.jump)?start.jump:stepThenJump(a.x)):dy>20?Infinity:start.jump
    if(a.jump!==next)tone(Number.isFinite(next)?680:320)
    a.jump=next
+   a.manual=Number.isFinite(next)&&start.manual
  }
  if(drag.kind==='timing'){
    const frames=trial.frames,at=t=>frames[decision+Math.round(t/dt)].b.x
    const x=at(start.jump)+delta
    let tick=0
-   while(tick<84&&at(tick*dt)<x)tick++
+   while(tick<lastJumpTick&&at(tick*dt)<x)tick++
    a.jump=tick*dt
+   a.manual=true
  }
  dirty=true
 }
@@ -99,10 +107,9 @@ canvas.onpointerup=e=>{
  if(!drag||drag.id!==e.pointerId)return
  const d=drag;drag=null
  if(mode!==d.mode||d.moved)return
- if(d.kind==='feed')serve(1)
  if(d.kind==='control'){
    if(mode==='edit')play()
-   else if(mode==='result')serve()
+   else if(mode==='result')serve(e.timeStamp-d.time>=550)
    else paused=!paused
  }
  dirty=true

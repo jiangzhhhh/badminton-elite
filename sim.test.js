@@ -53,3 +53,20 @@ test('dragging the racket alters preparation without moving the initial pose',()
  assert.equal(first.frames[ready].x,second.frames[ready].x)
  assert.notEqual(first.near,second.near)
 })
+import {nextFeed,stepThenJump} from './src/sim.js'
+test('stance-aware jump lets both forward and backward steps develop before takeoff',()=>{
+ assert.equal(stepThenJump(0),0)
+ for(const x of [-1,-.6,-.25,.25,.6,1]){
+   const jump=stepThenJump(x)
+   const flight=run(x,jump).frames.filter(f=>f.air)
+   assert.ok(Math.abs(flight[0].x-x)<.081)
+   assert.ok(Math.abs(flight[53].x-x)<.1)
+ }
+ assert.ok(run(.6,0).frames.find(f=>f.air).x<.05)
+})
+test('fresh feeds sample all alternatives and avoid immediate repeats',()=>{
+ for(const last of [null,0,1,2]){
+   const options=new Set([0,.4,.9].map(n=>nextFeed(last,()=>n)))
+   assert.deepEqual(options,new Set([0,1,2].filter(i=>i!==last)))
+ }
+})
