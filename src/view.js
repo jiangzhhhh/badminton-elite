@@ -1,11 +1,13 @@
 import {hints} from './hints.js'
-import {ik,pose,decision,netX,dt,contact} from './sim.js'
+import {ik,pose,decision,netX,dt,contact,frontContact} from './sim.js'
 import * as T from 'three'
 const V=(...args)=>new T.Vector3(...args)
 export function view(el){
  const scene=new T.Scene(),camera=new T.OrthographicCamera(-4,4,2,-2,.1,60)
  const renderer=new T.WebGLRenderer({canvas:el,antialias:true})
 
+ // Court coordinates increase toward the player's baseline (screen left).
+ scene.scale.x=-1
  scene.background=new T.Color(0x137d86)
  const light=new T.DirectionalLight(0xfff3de,2.25)
  light.position.set(-4,8,4);scene.add(light,new T.HemisphereLight(0xf4fbff,0x96bfde,1.8))
@@ -69,8 +71,8 @@ export function view(el){
    for(let i=0;i<2;i++)box(head,lime,.274,.07-i*.036,0,.16,.039,.035,false).rotation.z=-.4*i
    function limb(z,leg){
      const sizes=leg?[.08,.062,.071]:[.052,.042,.052]
-     const upper=rod(g,leg?navy:blue,sizes[0]),lower=rod(g,skin,sizes[1]),middle=ball(g,skin,0,0,0,sizes[1]),end=ball(g,leg?white:skin,0,0,0,...(leg?[.123,.065,.085]:[.058]))
-     const cap=ball(g,leg?navy:blue,0,0,0,sizes[2])
+     const upper=rod(g,leg?navy:(server?0xf45036:blue),sizes[0]),lower=rod(g,skin,sizes[1]),middle=ball(g,skin,0,0,0,sizes[1]),end=ball(g,leg?white:skin,0,0,0,...(leg?[.123,.065,.085]:[.058]))
+     const cap=ball(g,leg?navy:(server?0xf45036:blue),0,0,0,sizes[2])
      const trim=leg?ball(g,blue,0,0,0,.124,.026,.087):null
      return points=>{
        const [a,b,c]=points.map(p=>V(p.x,p.y,z))
@@ -78,7 +80,10 @@ export function view(el){
        if(leg){end.position.x-=.036;trim.position.copy(end.position);trim.position.y-=.033}
      }
    }
-   const left=limb(-.11,true),right=limb(.11,true),arm=limb(.2,false),free=limb(-.17,false)
+   // Both hold the racket on their anatomical right, opposite depths.
+   const side=server?-1:1
+   const left=limb(-side*.11,true),right=limb(side*.11,true)
+   const arm=limb(side*.2,false),free=limb(-side*.17,false)
    const racket=group(g)
    ring(racket,lime,.133,.013).scale.x=.76
    for(let i=-4;i<=4;i++){
@@ -91,26 +96,16 @@ export function view(el){
    if(ghost)g.traverse(o=>{if(o.material){o.material.transparent=true;o.material.opacity=.29;o.material.color.set(0x9adfff)}})
    return f=>{
      g.visible=!!f;if(!f)return
-     torso.position.set(f.x,f.y,0);shadow.position.x=f.x
+     torso.position.set(f.hipX??f.x,f.y,0);torso.rotation.z=f.lean??0;shadow.position.x=f.x
      left(f.legs[0]);right(f.legs[1]);arm(f.arm)
-     free([f.arm[0],{x:f.x-.26,y:f.y+.25},{x:f.x-.41,y:f.y+.42}])
-     racket.position.set(f.bat.x,f.bat.y,.205);racket.rotation.z=Math.atan2(-f.bat.dx,f.bat.dy);racket.rotation.y=.54
+     // The non-racket arm folds down as the right shoulder leads.
+     const fold=server?1:Math.min(1,Math.max(0,((f.t??0)-.4)/.28))
+     const elbow={x:f.arm[0].x-.24*Math.cos(.38+fold*.72),y:f.arm[0].y-.24*Math.sin(.38+fold*.72)}
+     free(f.freeArm??[f.arm[0],elbow,{x:elbow.x-.24*Math.cos(.84-1.39*fold),y:elbow.y+.24*Math.sin(.84-1.39*fold)}])
+     racket.position.set(f.bat.x,f.bat.y,side*.2);racket.rotation.z=Math.atan2(-f.bat.dx,f.bat.dy);racket.rotation.y=.54
    }
  }
  const main=player(false),ghost=player(true),server=player(false,true)
- function serve(b,time){
-   // Mirrored local frame. Rotate the racket through the launch point.
-   const dy=b.y-.99,dx=-Math.sqrt(.89**2-dy**2)
-   const x=-b.x-dx+.04
-   const actor={x,y:.65,feet:[x-.15,x+.15]}
-   const ready=pose(actor,0,{high:1})
-   const phase=Math.max(-1,Math.min(1,time/.38))
-   const theta=Math.atan2(dy,dx)-Math.sin(phase*Math.PI/2)*.74
-   const u=Math.cos(theta),v=Math.sin(theta),p=ready.arm[0]
-   ready.arm=ik(p,{x:p.x+.46*u,y:p.y+.46*v},.24,-1)
-   const hand=ready.arm[2]
-   server({...actor,...ready,bat:{x:hand.x+.43*u,y:hand.y+.43*v,dx:u,dy:v}})
- }
  const bird=group(scene)
  mesh(bird,new T.CylinderGeometry(.085,.035,.146,14,1,true),white,0,.09,0,true)
  ball(bird,0xffdd3b,0,0,0,.045,.045,.045,true)
@@ -120,13 +115,18 @@ export function view(el){
  halo.material.transparent=true;halo.material.opacity=.65
  const com=ball(scene,0xff7838,0,0,0,.04,.04,.04,true),border=ring(scene,white,.044,.007)
  const reach=group(scene)
- for(let i=-12;i<12;i++){
+ for(let i=-10;i<=-2;i++){
    const t=i*.088
    const m=box(reach,0x91f5ed,.91*Math.sin(t),.91*Math.cos(t),0,.043,.009,.01)
    m.rotation.z=-t
  }
  const dots=(n,color,size)=>Array.from({length:n},()=>ball(scene,color,0,0,0,size,size,size,true))
  const path=dots(45,0xffe85a,.022),trail=dots(42,0xff8b46,.016)
+ const outgoing=dots(56,0xbaff75,.023)
+ const netMark=ring(scene,0xff573c,.115,.022)
+ const landing=ring(scene,0xbaff75,.19,.021);landing.rotation.x=Math.PI/2
+ const warning=ring(scene,0xff482c,.088,.018)
+ const shoulderGuide=dots(10,0xaffff4,.011)
  const gap=rod(scene,0xff7950,.015,true)
  const spot=ring(scene,0xffed54,.088,.015)
  const base=ring(scene,lime,.32,.017);base.rotation.x=Math.PI/2
@@ -138,56 +138,106 @@ export function view(el){
    renderer.setPixelRatio(Math.min(devicePixelRatio,2,Math.sqrt(3200000/(w*h))))
    renderer.setSize(w,h,false)
  }
- function frameCamera(progress){
+ function frameCamera(progress,wideShot,top,stance,landingX){
    const k=progress*progress*(3-2*progress)
    const wide=w/h>=1.1
-   const full=Math.max(8.65,w/h*4.24),close=wide?full:Math.max(5.55,w/h*4.55)
-   width=full+(close-full)*k;height=width*h/w;cx=-1.66+(wide?0:.87*k)
+   const full=Math.max(8.65,stance+3.6,w/h*4.24),close=wide?full:Math.max(5.55,w/h*4.55)
+   width=full+(close-full)*k;height=width*h/w;cx=wide?2.55-width/2:-1.66+.87*k
+   const room=Math.max(0,top-3.16)
+   const expanded=Math.max(width,10.6,(4.4+room)*w/h,3.35-landingX)
+   width+=(expanded-width)*wideShot
+   height=width*h/w
+   cx+=(2.55-expanded/2-cx)*wideShot
    Object.assign(camera,{left:-width/2,right:width/2,top:height/2,bottom:-height/2})
-   camera.position.set(cx,4.03,10);camera.lookAt(cx,1.33,0);camera.updateProjectionMatrix()
+   const cy=1.33+room*.5
+   camera.position.set(-cx,cy+2.7,10);camera.lookAt(-cx,cy,0);camera.updateProjectionMatrix()
  }
  new ResizeObserver(resize).observe(el);resize()
  function project(x,y,z=0){
-   const p=V(x,y,z).project(camera)
+   const p=V(-x,y,z).project(camera)
    return [(p.x+1)*w/2,(1-p.y)*h/2]
  }
  const hud=hints(renderer,el,project)
  function draw(f,other,frames,i,edit,stop,a,windup,controls){
-   frameCamera(Math.min(i/decision,1))
-   serve(frames[0].b,windup<0?windup:i/120)
-   halo.visible=stop
+   const {trial,opponent,reply}=controls
+   const setup=controls.mode==='setup'
+   const movingAway=i>=trial.near&&trial.hit&&!edit
+   const wideShot=trial.service?1:controls.mode==='intro'&&a.feed?.path?1-i/decision:
+     stop&&trial.hit?1:movingAway?Math.min(1,(i-trial.near)/55):0
+   const end=reply?.at??frames.length-1
+   const high=trial.service||stop||movingAway
+   const top=high?frames.slice(trial.near,end+1).reduce((y,g)=>Math.max(y,g.b.y),0):
+     frames.slice(i,i+contact).reduce((y,g)=>Math.max(y,g.b.y),0)
+   frameCamera(Math.min(i/decision,1),wideShot,top,controls.base,frames[end].b.x)
+   let red=opponent.start??opponent.move
+   if(opponent){
+     const {move,mix}=opponent
+     if(mix<1){
+       const theta=Math.atan2(red.bat.dy,red.bat.dx),dest=Math.atan2(move.bat.dy,move.bat.dx)
+       const angle=theta+Math.atan2(Math.sin(dest-theta),Math.cos(dest-theta))*mix
+       const dx=Math.cos(angle),dy=Math.sin(angle),p=move.arm[0]
+       move.arm=ik(p,{x:p.x+.46*dx,y:p.y+.46*dy},.24,-1)
+       move.bat={x:p.x+.89*dx,y:p.y+.89*dy,dx,dy}
+     }
+     red=move
+   }
+   server(red)
+   const feedback=stop||(!trial.service&&i>=trial.near&&i<trial.near+35&&f.hit)
+   halo.visible=feedback
    main(f);ghost(other)
    const bat=edit&&other?other.bat:f.bat
-   grip.visible=edit
+   grip.visible=edit||setup
    grip.position.set(bat.x,bat.y,.25)
    const at=edit&&Number.isFinite(a.jump)?frames[decision+Math.round(a.jump/dt)].b:null
    const timing=at?project(at.x,at.y-.4,.26):null
-   halo.material.color.set(stop?(f.hit?lime:0xff8152):0xffed64)
-   halo.scale.setScalar(edit?1.45:1)
+   const color=(trial.service||frontContact(f))&&trial.cleared?lime:0xff8152
+   halo.material.color.set(color);spot.material.color.set(color)
+   shoulderGuide.forEach((m,j)=>{
+     m.visible=feedback&&!trial.service
+     m.position.set(f.arm[0].x,f.arm[0].y+.08+j*.102,.21)
+   })
    const b=f.b
-   bird.position.set(b.x,b.y,.26);bird.rotation.z=Math.atan2(b.u,-b.v)
-   com.position.set(f.x,f.y,.31);border.position.copy(com.position)
-   reach.visible=edit||stop;reach.position.set(f.x-.04,f.y+.34,-.24)
+   let depth=trial.service ? .2 : -.2+.4*Math.min(1,i/(2*decision))
+   if(trial.service&&i<trial.near)depth=-.17+.37*i/trial.near
+   if(a.feed?.opening&&windup<0)depth=-.2+.37*Math.min(1,-windup/.24)
+   if(reply&&i>=trial.near)depth=.2-.4*(i-trial.near)/(reply.at-trial.near)
+   bird.position.set(b.x,b.y,depth);bird.rotation.z=Math.atan2(b.u,-b.v)
+   com.position.set(f.massX,f.y,.31);border.position.copy(com.position)
+   warning.visible=!!f.risk;warning.position.copy(com.position)
+   com.material.color.set(f.risk?0xff3217:0xff7838)
+   outgoing.forEach((m,j)=>{
+     m.visible=(setup||stop)&&trial.hit
+     if(m.visible){
+       const pt=frames[trial.near+Math.round((j+1)*(end-trial.near)/outgoing.length)].b
+       m.position.set(pt.x,pt.y,.22)
+       m.material.color.set(color)
+     }
+   })
+   netMark.visible=trial.netIndex>=0&&(setup||stop||i>=trial.netIndex)
+   if(netMark.visible)netMark.position.set(netX,frames[trial.netIndex].b.y,.32)
+   landing.visible=(setup||stop)&&trial.hit
+   landing.material.color.set(color);landing.position.set(frames[end].b.x,.04,.18)
+   const guide=edit&&other?other:f
+   reach.visible=(edit||stop&&!trial.service)&&a.feed?.type!=='放网';reach.position.set(guide.arm[0].x,guide.arm[0].y,.2)
    base.visible=edit;base.position.set(a.x,.035,0)
    const [p,q]=f.legs.map(l=>V(l[2].x,.036,.12))
    support(p,f.air?p:q)
    path.forEach((m,j)=>{
      const t=edit?i+7*j:Math.max(0,i-132)+j*4,pt=frames[t]
-     m.visible=!!pt&&(edit?!pt.hit:t<=i)
+     m.visible=!setup&&!!pt&&(edit?!pt.hit:t<=i)
      if(m.visible)m.position.set(pt.b.x,pt.b.y,.19)
    })
    trail.forEach((m,j)=>{
      const pt=frames[decision+j*6];m.visible=!!pt&&decision+j*6<i
-     if(m.visible)m.position.set(pt.x,pt.y,.28)
+     if(m.visible)m.position.set(pt.massX,pt.y,.28)
    })
    spot.visible=stop
-   const target=edit?frames[decision+contact].b:b
-   spot.position.set(target.x,target.y,.29)
+   spot.position.set(b.x,b.y,.2)
    const v=V(b.x,b.y,.3)
-   gap(v,stop?V(f.c.x,f.c.y,.3):v)
+   gap(v,stop&&!trial.service?V(f.c.x,f.c.y,.3):v)
    renderer.render(scene,camera)
-   hud.draw({...controls,bat,a,timing})
+   hud.draw({...controls,bat,a,timing,ball:b})
    return bat
  }
- return {draw,pick:hud.pick,project,x:px=>cx+(px/w-.5)*width}
+ return {draw,pick:hud.pick,project,x:px=>cx-(px/w-.5)*width}
 }

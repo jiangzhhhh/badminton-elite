@@ -14,7 +14,14 @@ function icon(kind){
  function line(path,color=navy,width=6){
    c.strokeStyle=color;c.lineWidth=width;c.stroke(new Path2D(path))
  }
- if(kind==='prints'){
+ if(kind.startsWith('arc')){
+   const k=Number(kind[3]),active=kind.endsWith('+')
+   circle(48,48,45,navy)
+   circle(48,48,41,active?lime:'white')
+   line('M18 65 H78 M48 65 V48',navy,3)
+   line(['M18 55 Q46 -8 78 49','M18 52 Q46 29 78 39','M18 52 Q45 16 59 60'][k],navy,4)
+   circle([78,78,59][k],[49,39,60][k],5,navy)
+ }else if(kind==='prints'){
    for(const d of [-1,1]){
      c.save()
      c.translate(48+17*d,48+6*d);c.rotate(d*.2)
@@ -64,19 +71,31 @@ export function hints(renderer,canvas,project){
    s.position.set(x,canvas.clientHeight-y,0);s.scale.set(size,size,1)
    zones.push({key,x,y,r:Math.max(24,size*.51)})
  }
- function draw({mode,paused,a,bat,pulse,timing}){
+ function draw({mode,paused,a,bat,pulse,timing,preset,ball}){
    const w=canvas.clientWidth,h=canvas.clientHeight
    camera.right=w;camera.top=h;camera.updateProjectionMatrix()
    used=0;zones.length=0
    const scale=Math.max(.68,Math.min(1,Math.min(w,h)/740))
    const playSize=96*scale,edge=playSize*.5+Math.max(18,28*scale)
-   const active=paused||mode==='edit'||mode==='result'
+   const active=paused||mode==='setup'||mode==='edit'||mode==='result'
    add(mode==='result'?'retry':active?'play':'pause','control',w-edge,h-edge,playSize*(active?1+.08*pulse:.82))
+   if(mode==='setup'){
+     const gap=76*scale
+     for(let i=0;i<3;i++)add('arc'+i+(preset===i?'+':''),'serve'+i,w/2+(i-1)*gap,25+34*scale,66*scale)
+     for(const [p,key,z] of [[ball,'hold',-.17],[bat,'draw',.2]]){
+       const [x,y]=project(p.x,p.y,z)
+       for(const d of [-1,1]){
+         const span=(45+pulse*7)*scale
+         add('guide',key,x,y+d*span,34*scale,d===1?Math.PI/2:-Math.PI/2)
+         if(key==='draw')add('guide',key,x+d*span,y,34*scale,d===1?Math.PI:0)
+       }
+     }
+   }
    if(mode==='edit'){
      const [fx,fy]=project(a.x,0)
      const [rx,ry]=project(bat.x,bat.y,.22)
      const [px,py]=project(0,.93)
-     const unit=project(1,0)[0]-project(0,0)[0]
+     const unit=Math.abs(project(1,0)[0]-project(0,0)[0])
      const size=36*scale
      add('prints','feet',fx,fy+36*scale,62*scale)
      for(const d of [-1,1]){
@@ -85,7 +104,7 @@ export function hints(renderer,canvas,project){
        add('guide','arm',rx,ry+d*dy,size,d===1?Math.PI/2:-Math.PI/2)
      }
      const up=!Number.isFinite(a.jump)
-     add('guide','jump',px-Math.max(.54*unit,44*scale),py+(up?-1:1)*pulse*12,48*scale,up?-Math.PI/2:Math.PI/2)
+     add('guide','jump',px+Math.max(.54*unit,44*scale),py+(up?-1:1)*pulse*12,48*scale,up?-Math.PI/2:Math.PI/2)
      if(timing)add('timing','timing',...timing,58*scale)
    }
    for(let i=used;i<sprites.length;i++)sprites[i].visible=false

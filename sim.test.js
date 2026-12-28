@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {simulate,dt,decision} from './src/sim.js'
+import {simulate,dt,decision,frontContact} from './src/sim.js'
 const run=(x=0,jump=Infinity,feed=0,high=1)=>simulate({x,jump,feed,high})
 test('same incoming shuttle, different contact from small steps',()=>{
  const stay=run(),move=run(.6),early=run(.6,0)
@@ -8,8 +8,8 @@ test('same incoming shuttle, different contact from small steps',()=>{
  assert.deepEqual(stay.frames.slice(0,decision+1),move.frames.slice(0,decision+1))
  assert.deepEqual(move,run(.6))
 })
-test('jump can help with another feed',()=>{
- assert.ok(run(0,0,2).hit && !run(0,Infinity,2).hit)
+test('a timed jump reaches a high feed that an immediate jump misses',()=>{
+ assert.ok(run(0,.28,2).hit && !run(0,0,2).hit && !run(0,Infinity,2).hit)
  assert.ok(run(0,.28,1).hit)
 })
 test('horizontal momentum conserved in flight, including a running jump',()=>{
@@ -69,4 +69,21 @@ test('fresh feeds sample all alternatives and avoid immediate repeats',()=>{
    const options=new Set([0,.4,.9].map(n=>nextFeed(last,()=>n)))
    assert.deepEqual(options,new Set([0,1,2].filter(i=>i!==last)))
  }
+})
+test('representative overhead returns meet the shuttle in front of the hitting shoulder and clear the net',()=>{
+ for(const [feed,x,jump] of [[0,.6,Infinity],[1,0,.28],[2,0,.28]]){
+   const {frames,near}=run(x,jump,feed)
+   const f=frames[near]
+   assert.ok(frontContact(f))
+   assert.ok(f.arm[0].x-f.b.x>.14)
+   assert.ok(f.b.y-f.arm[0].y>.7)
+   assert.ok(f.b.u<0)
+   const crossing=frames.slice(near).find(pt=>pt.b.x<=netX)
+   assert.ok(crossing && crossing.b.y>1.61)
+ }
+})
+test('a late touch behind the shoulder remains a collision without positive feedback',()=>{
+ const {frames,near,hit}=run(.1,.28,0)
+ assert.ok(hit && frames[near].b.x>frames[near].arm[0].x)
+ assert.equal(frontContact(frames[near]),false)
 })
