@@ -15,7 +15,7 @@
 
 ## 开发
 
-使用 Node.js 22+、npm 和 Python 3。运行 npm ci 安装依赖，npm test 验证动作，npm run dev 启动本地预览。改动源码后运行 npm run build 并一起提交 docs/index.html。Pages 来源为 main 分支 /docs。
+使用 Node.js 22+、npm 和 Python 3。运行 npm ci 安装依赖，npm test 验证动作，npm run dev 启动本地预览。改动源码后运行 npm run build 并一起提交 docs/index.html。Pages 来源为 gh-pages 分支根目录。发布时将更新的 docs 内容同步到 gh-pages，保留该分支的提交历史。
 
 - src/sim.js 以 240 Hz 计算速度平方阻力、地面加减速、起跳和腾空、双连杆 IK、有限线段拍面与球头接触。通过固定初始条件重新模拟实现回退。
 - src/view.js 使用 Three.js 绘制三维场景、关节、影子和轨迹。
