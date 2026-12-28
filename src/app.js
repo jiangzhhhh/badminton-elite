@@ -3,7 +3,6 @@ import { orbitView, betweenViews } from './arena/camera.js'
 import { Session } from './core/session.js'
 import { smooth } from './core/math.js'
 import { HUD } from './ui/hud.js'
-import { sliders } from './ui/panels.js'
 import { connect } from './ui/input.js'
 import { sound } from './audio/sound.js'
 
@@ -29,8 +28,7 @@ const ui = {
   angle: 0,
   drag: null,
   pending: null,
-  tuning: null,
-  sliders,
+  branch: null,
   high: +read('high', 0),
   sound: read('sound', 'on') === 'on',
   reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -111,6 +109,9 @@ function resize() {
   const w = canvas.clientWidth,
     h = canvas.clientHeight
   if (!w || !h) return
+  const style = getComputedStyle(canvas)
+  const inset = (side) => parseFloat(style.getPropertyValue('--safe-' + side)) || 0
+  ui.insets = { left: inset('left'), right: inset('right'), top: inset('top'), bottom: inset('bottom') }
   ui.width = w
   ui.height = h
   ui.ratio = Math.min(devicePixelRatio || 1, 2.5, Math.sqrt(4050000 / (w * h)))

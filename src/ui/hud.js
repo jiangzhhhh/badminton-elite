@@ -1,7 +1,8 @@
-import { Paint, lime, ice, fire, white, ink } from './paint.js'
+import { Paint, lime, ice, white, ink } from './paint.js'
 import { impactLens } from './impact.js'
 import { trace, controls } from './court.js'
-import { sheet, slider } from './panels.js'
+import { tools } from './gestures.js'
+import { sheet } from './panels.js'
 import { V, clamp, smooth } from '../core/math.js'
 import { SERVES } from '../core/service.js'
 
@@ -45,7 +46,7 @@ function logo(p, x, y, tiny) {
 }
 function header(p, game, ui) {
   const { w, u, pad, tiny, short } = p
-  const top = pad + (short ? 11 : 18) * u
+  const top = p.top + (short ? 11 : 18) * u
   const curve = short ? 38 : 42
   logo(p, pad, top, tiny)
   const x = pad + (tiny ? 52 : 143) * u
@@ -60,28 +61,38 @@ function header(p, game, ui) {
   const ww = p.text(game.modeName, x + 17 * u, top, 16, white, 650)
   p.icon('down', x + ww + 35 * u, top, 15, lime, 2.7)
   p.zone('modes', x + ww / 2 + 24 * u, top, ww + 58 * u, 48 * u)
-  let left = w - pad
+  let left = w - p.right
   const item = (id, icon, on = false) => {
     p.button(id, left - (curve * u) / 2, top, curve, null, icon, on ? 'on' : 'plain', curve)
-    left -= (curve + 10) * u
+    left -= Math.max(44, (curve + 10) * u)
   }
   if (!tiny && document.fullscreenEnabled) item('fullscreen', document.fullscreenElement ? 'restore' : 'full')
   item('help', 'help')
   if (w > 355) item('sound', ui.sound ? 'sound' : 'mute')
   item('camera', 'camera', !!ui.angle || ui.orbit != null)
-  const enough = left > x + ww + 210 * u
-  if (enough || tiny) {
-    const center = tiny ? w - pad : left - Math.min(127 * u, (left - x - ww - 100 * u) * 0.52)
-    const y = tiny ? top + 54 * u : top
+  const start = x + ww + 57 * u
+  // On a short landscape screen the comparison shares the top row.
+  const inline = short && (game.compare || game.previous)
+  if (inline) {
+    p.compareAt = [left - 69 * u, top]
+    left -= 146 * u
+  } else {
+    p.compareAt = [w - p.right - 68 * u, p.top + (tiny ? (game.entry.mine ? 199 : 145) : 76) * u]
+  }
+  p.headerRoom = [start, left, top]
+  const below = tiny && !short
+  if (left - start > 77 * u || below) {
+    const center = below ? w - p.right : left - Math.min(127 * u, (left - start) / 2)
+    const y = below ? top + 54 * u : top
     let text
     if (game.mode === 'test') {
       const score = game.test.reduce((n, a) => n + a, 0)
       text = Math.min(6, game.test.length + (game.phase === 'result' ? 0 : 1)) + ' / 6     ' + score + ' 分'
     } else if (game.mode === 'rally') {
-      text = game.streak + ' 连击' + (tiny ? '' : '    最佳 ' + game.best)
+      text = game.streak + ' 连击' + (tiny || left - start < 170 * u ? '' : '    最佳 ' + game.best)
     }
     if (text) {
-      const sx = tiny ? center - p.width(text, 14) / 2 - 27 * u : center - p.width(text, 14) / 2
+      const sx = below ? center - p.width(text, 14) : center - p.width(text, 14) / 2 + 7 * u
       p.shadow()
       for (let i = 0; i < 3; i++) {
         const a = sx + (-20 + i * 5) * u
@@ -95,6 +106,9 @@ function header(p, game, ui) {
         )
       }
       p.text(text, sx, y, 14, white, 650)
+      if (below && game.phase === 'edit') {
+        p.grips.blocked.push({ x: sx + (center - sx) / 2 - 12 * u, y, w: center - sx + 24 * u, h: 24 * u })
+      }
       p.shadow(false)
     }
   }
@@ -106,12 +120,12 @@ function title(p, game) {
   const edit = phase === 'edit',
     result = phase === 'result'
   const mine = entry.mine
-  const y = pad + (short ? 62 : 85) * u
+  const y = p.top + (short ? 62 : 85) * u
   const type = mine ? '正手发球' : entry.feed.type
   const state = paused
     ? '已暂停'
     : result
-      ? '击球复盘'
+      ? game.report.actual.title
       : phase === 'film'
         ? '慢动作'
         : edit
@@ -136,14 +150,22 @@ function title(p, game) {
     const text = result && game.mode === 'test' ? '+' + game.report.point + ' 分' : type
     p.text(text, pad, y + 35 * u, 30, white, 750)
   } else p.text(type, pad + 86 * u, y, 15, white, 700)
+  if (edit) {
+    const width = (short || tiny ? 156 : 134) * u
+    const h = (short || tiny ? 26 : 70) * u
+    p.grips.blocked.push({ x: pad + width / 2, y: y + h / 2 - 13 * u, w: width, h })
+  }
   p.shadow(false)
   if (mine && edit) {
-    const sw = (tiny ? 82 : 92) * u,
-      sy = tiny ? y + 52 * u : y + 8 * u
+    const [start, end, row] = p.headerRoom
+    const inline = end - start >= 232 * u
+    const sw = inline ? Math.min((end - start) / 3, 92 * u) : (tiny ? 82 : 92) * u
+    const sx = inline ? clamp(w / 2, start + 1.5 * sw, end - 1.5 * sw) : w / 2
+    const sy = inline ? row : tiny && !short ? y + 52 * u : y + 8 * u
     for (const [j, opt] of SERVES.entries()) {
       p.button(
         'serve' + j,
-        w / 2 + (j - 1) * sw,
+        sx + (j - 1) * sw,
         sy,
         sw / u - 6,
         opt.name,
@@ -154,110 +176,43 @@ function title(p, game) {
     }
   }
   if (game.compare && (edit || result || phase === 'film')) {
-    const x = w - pad - 67 * u
-    const top = pad + (short ? 63 : 76) * u + (tiny ? 44 * u : 0)
+    const [x, top] = p.compareAt
     p.button('overlay', x, top, 134, '上次对照', 'compare', game.overlay ? 'on' : 'plain', 39)
     if (game.overlay && !tiny && !short) {
       p.shadow()
       const { title, value } = game.compare.report.actual
-      p.text('上次  ' + title + '  ' + value, w - pad, top + 39 * u, 14, '#aaefff', 650, 'right')
+      const text = '上次  ' + title + '  ' + value
+      p.text(text, w - p.right, top + 39 * u, 14, '#aaefff', 650, 'right')
+      if (edit) {
+        const width = p.width(text, 14, 650)
+        p.grips.blocked.push({ x: w - p.right - width / 2, y: top + 39 * u, w: width, h: 24 * u })
+      }
       p.shadow(false)
     }
   }
   if (game.previous && edit) {
-    const x = w - pad - 68 * u
-    const top = pad + (short ? 63 : 76) * u
-    const yy = tiny ? top + 44 * u : top
-    p.button('previous', x, yy, 137, '重练上一拍', 'rewind', 'plain', 39)
+    const [x, top] = p.compareAt
+    p.button('previous', x, top, 137, '重练上一拍', 'rewind', 'plain', 39)
   }
-}
-function diagnostic(p, game, ui, bottom) {
-  const { u, pad, tiny, short, w } = p
-  const { report, phase, round, entry, plan } = game
-  const result = phase === 'result'
-  const complete = game.mode === 'test' && game.test.length === 6 && result
-  let { title, value, text, tone } = result ? report.actual : report.forecast
-  const drag = ui.drag?.id
-  if (complete) {
-    title = '挑战得分'
-    value = game.test.reduce((a, v) => a + v, 0) + ' / 600'
-    text = '有效回球 ' + game.test.filter((n) => n > 0).length + ' / 6   ·   本机最佳 ' + ui.high
-  } else if (phase === 'edit' && game.mode === 'test') {
-    title = '第 ' + (game.test.length + 1) + ' 球'
-    value = ''
-    tone = 'good'
-    text = '本轮隐藏预测，挥拍后查看得分'
-  } else if (
-    phase === 'edit' &&
-    drag &&
-    ['feet', 'advance', 'backstep', 'body', 'arm', 'draw', 'hold'].includes(drag)
-  ) {
-    const angle = Math.round((plan.lean * 180) / Math.PI)
-    if (drag === 'body')
-      text =
-        (angle < 0 ? '后倾 ' : '前倾 ') +
-        Math.abs(angle) +
-        '°   /   屈膝下沉 ' +
-        Math.round(plan.bend * 100) +
-        ' cm'
-    if (drag === 'feet') {
-      const dist = round.shot.poseAt(round.shot.when).pelvis.x - entry.start.x
-      text =
-        (plan.step < 0 ? '后撤 ' : '上步 ') +
-        Math.abs(plan.step).toFixed(2) +
-        ' m   /   预计移动 ' +
-        Math.abs(dist).toFixed(2) +
-        ' m'
-    }
-    if (drag === 'arm')
-      text =
-        '拍头高度 ' +
-        round.shot.poseAt(round.shot.when).bat.p.y.toFixed(2) +
-        ' m   /   ' +
-        (plan.height > 0.58 ? '上手挥拍' : plan.height < -0.05 ? '低手挑球' : '中位挥拍')
-    if (drag === 'draw')
-      text = '引拍 ' + Math.round(plan.power * 80) + '%   /   拍面仰角 ' + Math.round(plan.open) + '°'
-    if (drag === 'hold') text = '放球高度 ' + plan.drop.toFixed(2) + ' m'
-  } else if (phase === 'edit' && ui.tuning && round.shot?.hit) {
-    const slice = Math.round(report.cut * 100)
-    text = '出球 ' + report.speed + ' km/h   /   切向占比 ' + slice + '%'
-    if (ui.tuning === 'body')
-      text = '拍头 ' + Math.round(round.shot.hit.speed * 3.6) + ' km/h   /   出球 ' + report.speed + ' km/h'
-  }
-  const color = tone === 'good' ? lime : fire
-  const cy = tiny ? bottom - 79 * u : bottom
-  const x = pad
-  p.shadow()
-  p.line(
-    [
-      [x, cy - 25 * u],
-      [x, cy + 25 * u],
-    ],
-    color,
-    3 * u
-  )
-  let tx = x + 15 * u
-  const compact = short || (w / u < 930 && !tiny)
-  const size = compact ? 22 : 26
-  tx += p.text(title, tx, cy - 13 * u, size, white, 750)
-  if (value) p.text(value, tx + 12 * u, cy - 14 * u, compact ? 23 : 29, color, 800)
-  const font = p.width(text, 15, 500) > (tiny ? w - 2 * pad - 25 * u : w * 0.47) ? 13 : 15
-  p.text(text, x + 15 * u, cy + 18 * u, font, '#ecf5f9', 500)
-  if (result && !tiny && !complete && report.hit && !short) {
-    const sub = report.contact
-    p.text(sub, x + 15 * u, cy - 51 * u, 14, '#c8d9e6', 550)
-  }
-  p.shadow(false)
 }
 function playback(p, game, bottom) {
   const { u, w, pad, tiny } = p
   const { round: r, time } = game
   const x = pad + 23 * u,
     y = bottom
-  const end = w - pad - 122 * u
+  const end = w - p.right - 122 * u
   p.button('control', x, y, 46, null, game.paused ? 'play' : 'pause', 'main', 46)
-  p.button('rate', w - pad - 83 * u, y, 62, game.speed.toFixed(2).replace(/0$/, '') + '×', null, 'plain', 42)
-  p.button('exitFilm', w - pad - 21 * u, y, 42, null, 'close', 'plain', 42)
+  p.button(
+    'rate',
+    w - p.right - 83 * u,
+    y,
+    62,
+    game.speed.toFixed(2).replace(/0$/, '') + '×',
+    null,
+    'plain',
+    42
+  )
+  p.button('exitFilm', w - p.right - 21 * u, y, 42, null, 'close', 'plain', 42)
   const left = x + 44 * u
   const k = clamp((time - r.start) / (r.end - r.start))
   const at = left + k * (end - left),
@@ -304,37 +259,28 @@ function playback(p, game, bottom) {
   p.zone('scrub', (left + end) / 2, y, end - left + 18, 40 * u, { x0: left, x1: end, target, hit })
   p.zone('impact', hit, y - 32 * u, span + 12 * u, 34 * u)
 }
-function dock(p, game, ui) {
-  const { u, w, h, pad, tiny, short } = p
-  const y = h - pad - (short ? 18 : 29) * u
+function dock(p, game) {
+  const { u, w, tiny, short } = p
+  const y = p.bottom
   const edit = game.phase === 'edit',
     result = game.phase === 'result'
   if (game.phase === 'film') {
     playback(p, game, y)
     return
   }
-  let right = w - pad
+  let right = w - p.right
   const add = (key, width, text, icon, style = 'plain', height = 49) => {
     const x = right - (width * u) / 2
     p.button(key, x, y, width, text, icon, style, height)
     right -= (width + (short ? 8 : 12)) * u
   }
   if (edit || result) {
-    diagnostic(p, game, ui, y)
     if (edit) {
       add('control', tiny ? 111 : 138, game.entry.mine ? '发球' : '挥拍', 'play', 'main', short ? 54 : 60)
       if (!game.entry.mine) {
         add('jump', tiny ? 80 : 96, '起跳', 'jump', game.plan.jump ? 'on' : 'plain')
       }
-      add('adjust', tiny ? 49 : 96, tiny ? null : '调节', 'adjust', ui.tuning ? 'on' : 'plain')
       add('reset', 49, null, 'retry')
-      if (game.plan.jump && !ui.tuning) {
-        const width = 235 * u,
-          x = w - pad - width
-        const sy = y - (tiny ? 200 : 92) * u
-        p.box(x, sy, width, 58 * u, 15 * u, '#071d2beb', '#ffffff44')
-        slider(p, x + 17 * u, sy + 19 * u, width - 34 * u, ui.sliders.jump, game.plan.delay)
-      }
     } else {
       const test = game.mode === 'test'
       const passed = game.report.legal
@@ -354,15 +300,6 @@ function dock(p, game, ui) {
       waiting ? 'main' : 'plain',
       50
     )
-    const recent =
-      game.phase === 'feed' ? game.previous?.report : game.time >= game.round.contact ? game.report : null
-    if (recent) {
-      const t = recent.hit ? recent.actual.value : recent.actual.title
-      p.shadow()
-      p.text(t, pad, y - 12 * u, 25, white, 750)
-      p.text(recent.hit ? recent.contact : recent.actual.text, pad, y + 16 * u, 14, ice, 550)
-      p.shadow(false)
-    }
   }
 }
 export class HUD extends Paint {
@@ -372,50 +309,44 @@ export class HUD extends Paint {
     const scale = clamp(Math.min(w / 1110, h / 796), 0.8, 1.55)
     this.begin(w, h, scale)
     this.pressed = ui.drag?.id
-    this.short = h < 540
+    this.short = h < 540 && w > h
     this.tiny = w < 630
-    this.pad = (this.short ? 22 : this.tiny ? 21 : 32) * scale
+    this.parts = []
+    const margin = (this.short ? 22 : this.tiny ? 21 : 32) * scale
+    const safe = ui.insets
+    this.pad = Math.max(margin, safe.left + 6)
+    this.right = Math.max(margin, safe.right + 6)
+    this.top = Math.max(margin, safe.top + 12)
+    this.bottom = h - Math.max(margin, safe.bottom + 9) - (this.short ? 18 : 29) * scale
+    this.grips = {
+      u: scale,
+      left: safe.left + 9,
+      right: w - safe.right - 9,
+      top: this.top + (this.short ? 11 : 18) * scale + Math.max(22, 23 * scale) + 5,
+      bottom: h - safe.bottom - 12,
+      blocked: [],
+      avoid: [],
+      path: [],
+    }
     const pulse = ui.reduced ? 0.5 : 0.5 + 0.5 * Math.cos(time * 0.0045)
     const c = this.g
     sunlight(this, view)
-    const top = Math.min(h * 0.28, 208 * scale)
-    this.gradient(0, top, '#041221dc', '#05142600')
-    const depth = (this.tiny ? 241 : this.short ? 122 : 180) * scale
-    this.gradient(h - depth, h, '#04132300', '#030e1cec')
+    const rotating = ui.drag?.moved && ui.drag.orbit != null
+    const pulling = game.phase === 'edit' && ui.drag?.moved && ui.drag.id in tools
+    if (!rotating && !pulling) {
+      this.gradient(0, Math.min(h * 0.28, 208 * scale), '#041221dc', '#05142600')
+      this.gradient(h - 106 * scale, h, '#04132300', '#030e1caf')
+    }
     trace(this, view.project, game, frame, pulse, ui)
-    const angle = ui.orbit == null ? ui.angle : ui.orbit > 1.55 ? 2 : 1
-    controls(this, view.project, game, frame, pulse, ui.drag, angle)
+    if (rotating) return
+    if (pulling) return controls(this, view.project, game, frame, ui)
     impactLens(this, game)
     header(this, game, ui)
     title(this, game)
-    dock(this, game, ui)
-    if (ui.tuning || game.menu) sheet(this, game, ui)
-    if (ui.drag?.id === 'court' && ui.drag.moved && ui.orbit != null) {
-      const mid = w * 0.5,
-        j = h * 0.161
-      this.box(
-        mid - 110 * scale,
-        j - 22 * scale,
-        220 * scale,
-        44 * scale,
-        22 * scale,
-        '#071723ed',
-        '#ffffff4c',
-        scale
-      )
-      this.line(
-        [
-          [mid - 52 * scale, j],
-          [mid + 52 * scale, j],
-        ],
-        '#82a2b8',
-        2.4 * scale
-      )
-      for (let i = 0; i < 3; i++) this.circle(mid + (i - 1) * 52 * scale, j, 3.2 * scale, white)
-      this.circle(mid + (ui.orbit - 1) * 52 * scale, j, 7.6 * scale, lime, ink, 1.45 * scale)
-      this.text('侧面', mid - 79 * scale, j, 14, white, 600, 'center')
-      this.text('后场', mid + 79 * scale, j, 14, white, 600, 'center')
-    }
+    dock(this, game)
+    this.grips.blocked.push(...this.targets)
+    controls(this, view.project, game, frame, ui)
+    if (game.menu) sheet(this, game)
     if (ui.toast) {
       const interval = (time - ui.toast.t) / 1000
       if (interval < 1.4) {

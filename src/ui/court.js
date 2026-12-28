@@ -1,5 +1,9 @@
-import { V, up, offset, clamp } from '../core/math.js'
+import { V, up, offset, clamp, mirror } from '../core/math.js'
 import { reachVector } from '../core/rig.js'
+import { LOAD } from '../core/movement.js'
+import { windowOf } from '../core/contact.js'
+import { tools, rearView } from './gestures.js'
+import { gripButtons, tether } from './handles.js'
 import { sample } from '../core/flight.js'
 import { ink, white, ice, lime, fire } from './paint.js'
 
@@ -19,6 +23,7 @@ function flightArc(p, project, path, t0, t1, color, dashed = true) {
   p.g.shadowColor = color + 'b0'
   p.line(pts, color, 2.3 * u, dashed ? [4 * u, 7 * u] : [])
   p.g.restore()
+  return pts
 }
 function footprint(p, project, center, rx, rz, color, width, dash = []) {
   const pts = []
@@ -159,13 +164,12 @@ export function trace(p, project, game, f, pulse, ui) {
   const edit = phase === 'edit',
     result = phase === 'result',
     film = phase === 'film'
-  const tuning = ui.tuning
-  const active = ui.drag?.id ?? tuning
+  const active = ui.drag?.id
   if (game.overlay && game.compare) echo(p, project, game)
   if (
     shot &&
     ((film && t >= cue && t <= contact + 0.43) ||
-      (edit && (['body', 'feet'].includes(active) || shot.plan.jump)))
+      (edit && (['body', 'turn', 'lane', 'feet'].includes(active) || shot.plan.jump)))
   ) {
     balance(p, project, shot, f.left, edit ? shot.when : t - cue)
   }
@@ -174,7 +178,7 @@ export function trace(p, project, game, f, pulse, ui) {
     if (edit || phase === 'rewind' || phase === 'setup' || (phase === 'play' && t < shot.beat)) {
       const target = shot.expected.p
       const on = game.report.hit && game.mode !== 'test'
-      flightArc(p, project, entry.feed.flight, t, Math.max(t, shot.beat), sun)
+      p.grips.path = flightArc(p, project, entry.feed.flight, t, Math.max(t, shot.beat), sun)
       if (edit) {
         const [x, y] = project(target)
         const ground = target.clone().setY(0)
@@ -189,14 +193,24 @@ export function trace(p, project, game, f, pulse, ui) {
           [3 * u, 6 * u]
         )
         footprint(p, project, ground, 0.125, 0.125, sun, 1.6)
-        if (active === 'arm' || active === 'reach') extension(p, project, shot, f.left)
+        if (active === 'arm') extension(p, project, shot, f.left)
+        if (active === 'time') {
+          const [lo, hi] = windowOf(entry.feed)
+          flightArc(p, project, entry.feed.flight, lo, hi, '#ffd960', false)
+          for (let i = -5; i <= 8; i++) {
+            const time = entry.feed.beat + i * 0.05
+            if (time < lo || time > hi) continue
+            const [tx, ty] = project(sample(entry.feed.flight, time).p)
+            p.circle(tx, ty, (i === 0 ? 4 : 2.4) * u, sun, ink, 1.2 * u)
+          }
+        }
         ghostSwing(p, project, shot)
-        if (on && tuning && outgoing) {
+        if (on && outgoing && ['power', 'slice', 'face', 'turn'].includes(active)) {
           const col = game.report.legal ? lime : fire
           flightArc(p, project, outgoing, 0, outgoing.duration, col)
           footprint(p, project, outgoing.land.p, 0.22, 0.2, col, 1.7)
         }
-        if (!on) {
+        if (!on && !['time', 'delay'].includes(active)) {
           const [bx, by] = project(f.left.bat.p)
           const length = Math.hypot(x - bx, y - by)
           if (length > 58 * u) {
@@ -236,7 +250,7 @@ export function trace(p, project, game, f, pulse, ui) {
     courtTarget(p, project, serve.legal)
     const path = serve.flight,
       col = serve.legal ? lime : fire
-    flightArc(p, project, path, 0, path.duration, col)
+    p.grips.path = flightArc(p, project, path, 0, path.duration, col)
     footprint(p, project, path.land.p, 0.23, 0.22, col, 2.3)
     footprint(p, project, path.land.p, 0.1, 0.1, col, 1.3)
   }
@@ -287,186 +301,131 @@ export function trace(p, project, game, f, pulse, ui) {
   }
 }
 
-function handle(p, id, anchor, choices, label, axis, active, avoid = []) {
+// Display the direction the strings actually face, the path taken by the
+// racket and the twist of the shoulders. These come from the solved pose.
+function guides(p, project, action, body, shot) {
   const u = p.u
-  const w = 83 * u,
-    h = 37 * u
-  const [ax, ay] = anchor
-  const places = choices.map(([x, y]) => [x * u + ax, y * u + ay])
-  const valid = ([x, y]) => {
-    return (
-      x - w / 2 >= 8 &&
-      x + w / 2 <= p.w - 8 &&
-      y > Math.min(91 * u, p.h * 0.17) &&
-      y < p.h - 105 * u &&
-      !avoid.some(([bx, by]) => Math.abs(x - bx) < w * 0.5 + 21 * u && Math.abs(y - by) < h * 0.5 + 21 * u) &&
-      !p.targets.some(
-        (b) => Math.abs(x - b.x) < (w + b.w) * 0.5 + 4 && Math.abs(y - b.y) < (h + b.h) * 0.5 + 4
-      )
-    )
+  const arrow = (a, b, col) => {
+    const theta = Math.atan2(b[1] - a[1], b[0] - a[0])
+    const wing = (t) => [b[0] - 9 * u * Math.cos(theta + t), b[1] - 9 * u * Math.sin(theta + t)]
+    p.line([a, b], '#041623ac', 4 * u)
+    p.line([a, b], col, 2.3 * u)
+    p.line([wing(-0.55), b, wing(0.55)], col, 2.3 * u)
   }
-  const [x, y] = places.find(valid) ?? places[0]
-  const cx = clamp(x, w * 0.5 + 6, p.w - 6 - w * 0.5)
-  const cy = clamp(y, 66 * u, p.h - 85 * u)
-  const color = active ? lime : white
-  const dx = cx - ax,
-    dy = cy - ay,
-    d = Math.hypot(dx, dy)
-  if (d > 12) {
-    p.line(
-      [
-        [ax + (dx / d) * 9 * u, ay + (dy / d) * 9 * u],
-        [cx, cy],
-      ],
-      '#07192c75',
-      3 * u
-    )
-    p.line(
-      [
-        [ax + (dx / d) * 9 * u, ay + (dy / d) * 9 * u],
-        [cx, cy],
-      ],
-      active ? lime : '#eff9ffcd',
-      1.2 * u
-    )
+  if (action === 'face' || action === 'open') {
+    const { p: c, n, d } = body.bat
+    const edge = [project(offset(c, d, -0.22)), project(offset(c, d, 0.22))]
+    p.line(edge, '#091b26c9', 5 * u)
+    p.line(edge, white, 2.8 * u)
+    arrow(project(c), project(offset(c, n, 0.55)), ice)
+  } else if (action === 'turn') {
+    const points = []
+    for (let i = 0; i <= 20; i++) points.push(project(shot.poseAt(shot.when - 0.17 + 0.014 * i).r))
+    p.line(points, '#071d2db9', 5 * u)
+    p.line(points, ice, 2.2 * u)
+    arrow(points.at(-2), points.at(-1), ice)
+    p.line([project(body.l), project(body.r)], '#ffffffc0', 1.4 * u, [5 * u, 4 * u])
+  } else if (action === 'slice' || action === 'power') {
+    const swing = []
+    for (let j = -10; j <= 10; j++) swing.push(project(shot.poseAt(shot.when + 0.003 * j).bat.p))
+    p.line(swing, '#061a29ad', 5 * u)
+    p.line(swing, ice, 2.6 * u)
+    arrow(swing.at(-2), swing.at(-1), ice)
   }
-  p.box(
-    cx - w / 2,
-    cy - h / 2,
-    w,
-    h,
-    h / 2,
-    active ? '#12302aee' : '#0a2138e6',
-    active ? color : '#c7f4faa6',
-    1.2 * u
-  )
-  p.icon(axis, cx - 21 * u, cy, 18, active ? lime : ice, 2.2)
-  p.text(label, cx + 10 * u, cy, 15, color, 650, 'center')
-  p.zone(id, cx, cy, w + 8, Math.max(43, h + 5))
-  p.zone(id, ax, ay, Math.max(46, 52 * u), Math.max(46, 52 * u))
 }
 
-export function controls(p, project, game, f, pulse, drag, angle) {
+// Protect the projected silhouette and the two moments of the shuttle
+// (the freeze and the intended contact). The opponent and the previous
+// attempt are lower-priority landmarks on a crowded screen.
+function protect(p, project, f, anchors) {
+  const u = p.u
+  const disc = ([x, y], radius, weight = 60) =>
+    p.grips.avoid.push({ x, y, w: radius * 2, h: radius * 2, weight })
+  for (const { x, y, r } of new Set(Object.values(anchors))) disc([x, y], Math.max(r + 2 * u, 20, 18 * u), 95)
+  const b = f.left
+  const head = offset(b.neck, b.spine, 0.173).add(V(0.051))
+  disc(project(head), 22 * u)
+  disc(project(f.ball.p), 22 * u, 95)
+  for (const point of [b.l, b.r, b.neck, b.pelvis, b.legs[0][2], b.legs[1][2]]) disc(project(point), 16 * u)
+  for (const point of [b.arm[1], b.arm[2], b.off[2], b.legs[0][1], b.legs[1][1]])
+    disc(project(point), 10 * u, 18)
+  for (const point of [f.red.neck, f.red.pelvis]) disc(project(mirror(point)), 21 * u, 6)
+  if (f.ghost)
+    for (const point of [f.ghost.bat.p, f.ghost.neck, f.ghost.pelvis]) disc(project(point), 16 * u, 3)
+}
+
+export function controls(p, project, game, f, ui) {
   if (game.phase !== 'edit') return
-  const u = p.u,
-    b = f.left
+  const { u } = p
+  const b = f.left
   const shot = game.round.shot
-  const active = drag?.id
+  const active = ui.drag?.id
   const arm = project(b.bat.p)
   const [x, y] = arm
   const [topX, topY] = project(offset(b.bat.p, b.bat.d, 0.13))
   const radius = clamp(Math.hypot(topX - x, topY - y) + 6 * u, 17 * u, 34 * u)
-  p.glow(x, y, radius * 1.7, ice, 0.18)
+  const racket = ['arm', 'face', 'draw', 'open', 'power', 'slice'].includes(active)
+  const extended =
+    active === 'arm' &&
+    shot &&
+    (Math.abs(shot.plan.reach - shot.aim.target.x) > 0.01 ||
+      shot.plan.height >= 1.145 ||
+      shot.plan.height <= -0.92)
+  const accent = extended ? fire : racket ? ice : white
+  p.glow(x, y, radius * 1.7, ice, racket ? 0.31 : 0.12)
   p.circle(x, y, radius, null, '#051e2ebb', 3.5 * u)
-  p.circle(x, y, radius, null, active === 'arm' ? lime : white, 1.7 * u)
+  p.circle(x, y, radius, null, accent, 1.7 * u)
+  const part = (id, [x, y], w, h) => p.parts.push({ id, x, y, w: w * u, h: h * u })
+  part(shot ? 'arm' : 'draw', arm, 48, 48)
+  const anchors = {}
+  const pinAt = (id, [x, y], r) => {
+    anchors[id] = { x, y, r }
+  }
+  pinAt(shot ? 'arm' : 'draw', arm, radius)
   if (!shot) {
     const held = project(f.ball.p)
-    p.circle(held[0], held[1], 16 * u, null, lime, 1.8 * u)
-    handle(
-      p,
-      'draw',
-      arm,
-      [
-        [-66, 48],
-        [-78, -39],
-        [0, 66],
-      ],
-      '引拍',
-      'drag',
-      active === 'draw',
-      [held]
-    )
-    handle(
-      p,
-      'hold',
-      held,
-      [
-        [57, -39],
-        [82, 0],
-        [0, -62],
-      ],
-      '放球',
-      'ud',
-      active === 'hold',
-      [arm]
-    )
+    part('hold', held, 45, 45)
+    p.circle(held[0], held[1], 16 * u, null, active === 'hold' ? ice : sun, 1.8 * u)
+    pinAt('hold', held, 16 * u)
+    pinAt('dir', project(game.round.outgoing.land.p), 12 * u)
+    anchors.open = anchors.draw
+  } else {
+    const feet = b.pelvis.clone().setY(0.017)
+    const body = project(offset(b.pelvis, b.spine, 0.235))
+    const shoes = project(feet)
+    const stance = ['feet', 'lane', 'delay'].includes(active)
+    const torso = ['body', 'turn'].includes(active)
+    part('feet', [shoes[0], shoes[1] - 10 * u], 106, 50)
+    part('body', body, 56, 80)
+    const rx = clamp(0.27 + Math.abs(b.legs[0][2].x - b.legs[1][2].x) / 2, 0.38, 0.8)
+    footprint(p, project, feet, rx, 0.4, stance ? ice : '#b6e9f39e', stance ? 2.3 : 1.35)
+    if (!active || torso) {
+      p.circle(...body.slice(0, 2), (torso ? 8 : 5.5) * u, '#062031ce', torso ? ice : '#cbfcffbf', 1.6 * u)
+      p.circle(...body.slice(0, 2), 2.3 * u, ice)
+    }
+    if (shot.goal.distanceTo(feet) > 0.2) {
+      footprint(p, project, shot.goal, 0.18, 0.18, '#ffffffa6', 1.5, [3, 5])
+      p.line([shoes, project(shot.goal)], '#ffffffad', 1.2 * u, [3 * u, 4 * u])
+    }
+    pinAt('body', body, 7 * u)
+    pinAt('feet', shoes, 10 * u)
+    pinAt('time', project(shot.expected.p), 19 * u)
+    if (shot.plan.jump) pinAt('delay', project(shot.path.at(shot.takeoff + LOAD).p), 8 * u)
+    if (active === 'delay') {
+      const launch = shot.takeoff + LOAD
+      const jump = []
+      for (let j = 0; j <= 28; j++) jump.push(project(shot.poseAt(launch + 0.018 * j).mass))
+      p.line(jump, ice, 2 * u, [3 * u, 4 * u])
+      p.circle(anchors.delay.x, anchors.delay.y, 7 * u, ink, ice, 2 * u)
+    }
+  }
+  if (active in tools && ui.drag.moved) {
+    guides(p, project, active, b, shot)
+    const target = active === 'turn' ? 'body' : active === 'lane' ? 'feet' : active
+    const a = anchors[target] ?? anchors.arm
+    if (a) tether(p, game, ui.drag, [a.x, a.y], a.r)
     return
   }
-  const feet = b.pelvis.clone().setY(0.017),
-    op = project(shot.expected.p)
-  const body = project(offset(b.pelvis, b.spine, 0.235)),
-    shoes = project(feet)
-  const [fx, fy] = shoes
-  const hint = game.mode !== 'test' && game.report.forecast.text.includes('站位') && !game.report.hit
-  const gait = active === 'feet' || hint
-  const rx = clamp(0.27 + Math.abs(b.legs[0][2].x - b.legs[1][2].x) / 2, 0.38, 0.8)
-  footprint(p, project, feet, rx, 0.4, gait ? lime : ice, gait ? 2.65 : 1.7)
-  const front = project(offset(feet, V(1), rx))
-  const span = Math.max(35 * u, Math.abs(front[0] - fx) + 18 * u)
-  const rear = angle === 2 || (angle === 0 && p.w / p.h < 0.86)
-  for (const d of [-1, 1]) {
-    if (rear) continue
-    const guide = hint && d === Math.sign(shot.expected.p.x - b.bat.p.x)
-    const px = fx + d * (span + (guide ? pulse * 10 : 2) * u)
-    const py = fy + d * clamp((front[1] - fy) * 1.29, -14 * u, 14 * u)
-    p.shadow(true)
-    p.icon(d < 0 ? 'back' : 'forward', px, py, guide ? 25 : 21, guide ? lime : white, 3)
-    p.shadow(false)
-    p.zone(d < 0 ? 'backstep' : 'advance', px, py, 38 * u, 40 * u)
-  }
-  p.zone('feet', fx, fy - 8 * u, span * 1.4, 62 * u)
-  p.zone('body', body[0], body[1], 54 * u, 84 * u)
-  const reach = shot.expected.p.distanceTo(b.bat.p)
-  const bg = active === 'body' ? lime : ice
-  p.circle(body[0], body[1], 8 * u, '#061727a6', bg, 1.8 * u)
-  p.circle(body[0], body[1], 3.5 * u, bg)
-  handle(
-    p,
-    'feet',
-    shoes,
-    [
-      [0, 40],
-      [-88, 18],
-      [85, 30],
-    ],
-    '站位',
-    rear ? 'drag' : 'lr',
-    gait,
-    [body, arm]
-  )
-  handle(
-    p,
-    'body',
-    body,
-    [
-      [-94, 0],
-      [-94, -40],
-      [99, 5],
-      [96, 40],
-    ],
-    '身体',
-    'drag',
-    active === 'body',
-    [op, arm]
-  )
-  handle(
-    p,
-    'arm',
-    arm,
-    [
-      [94, -22],
-      [84, 34],
-      [-90, -30],
-      [-83, 25],
-      [35, 64],
-    ],
-    '球拍',
-    'drag',
-    active === 'arm' || (!gait && reach > 0.19 && game.mode !== 'test'),
-    [op, body, project(f.ball.p)]
-  )
-  if (shot.goal.distanceTo(feet) > 0.2) {
-    footprint(p, project, shot.goal, 0.18, 0.18, '#ffffffa6', 1.5, [3, 5])
-    p.line([project(feet), project(shot.goal)], '#ffffffad', 1.2 * u, [3 * u, 4 * u])
-  }
+  protect(p, project, f, anchors)
+  gripButtons(p, game, anchors, ui.branch, rearView(ui))
 }
