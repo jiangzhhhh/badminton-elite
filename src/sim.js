@@ -1,6 +1,7 @@
 // Metres, seconds. A sagittal slice of the court, positive x towards the back.
+export const netX=-2.76
 export const dt=1/240, decision=84, contact=168
-export const feeds=[['后场高球',.90,1.82,3.4],['头顶高球',0,2.16,3],['身前快球',-.52,1.89,3.9]]
+export const feeds=[['后场高球',.90,1.82,3.4],['头顶高球',0,2.16,3],['身前来球',-.52,1.89,2.65]]
 export const clamp=(x,a,b)=>Math.min(b,Math.max(a,x))
 const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)}
 function fly(b,h){

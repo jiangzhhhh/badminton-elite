@@ -1,9 +1,11 @@
+import {ik,pose,decision,netX,dt,contact} from './sim.js'
 import * as T from 'three'
 const V=(...args)=>new T.Vector3(...args)
 export function view(el){
  const scene=new T.Scene(),camera=new T.OrthographicCamera(-4,4,2,-2,.1,60)
- const renderer=new T.WebGLRenderer({antialias:true})
- renderer.setPixelRatio(Math.min(devicePixelRatio,2));el.append(renderer.domElement)
+ const renderer=new T.WebGLRenderer({canvas:el,antialias:true})
+ 
+ scene.background=new T.Color(0x137d86)
  const light=new T.DirectionalLight(0xfff3de,2.25)
  light.position.set(-4,8,4);scene.add(light,new T.HemisphereLight(0xf4fbff,0x96bfde,1.8))
  function mesh(parent,geo,color,x,y,z,flat=false){
@@ -21,24 +23,20 @@ export function view(el){
  const white=0xffffff,navy=0x12213d,lime=0xd3ff43,blue=0x1260fe,skin=0xffac6f
  // Indoor court, net, painted back wall
  box(scene,0x137d86,0,-.06,0,30,.1,16)
- box(scene,0x16aa91,-3.4,-.05,0,13.4,.1,6.1)
- for(const x of [-3.4,-1.42,2.54,3.3,-5.38])box(scene,0xc1fff0,x,.004,0,.033,.009,6.1)
- for(const z of [-3.05,-2.59,2.59,3.05])box(scene,0xcdfff0,-3.4,.004,z,13.4,.009,.036)
- box(scene,0xc1fff0,.94,.004,0,4.72,.009,.034)
- box(scene,0x164877,0,4,-4.12,30,8,.1)
+ box(scene,0x16aa91,netX,-.05,0,13.4,.1,6.1)
+ for(const x of [netX,-.78,3.18,3.94,-4.74])box(scene,0xc1fff0,x,.004,0,.033,.009,6.1)
+ for(const z of [-3.05,-2.59,2.59,3.05])box(scene,0xcdfff0,netX,.004,z,13.4,.009,.036)
+ box(scene,0xc1fff0,1.58,.004,0,4.72,.009,.034)
+ box(scene,0x164877,0,9,-4.12,30,18,.1)
  box(scene,0x113756,0,.13,-4,30,.26,.15)
  box(scene,0x2876a3,0,1.92,-4,30,.075,.08)
  for(let x=-11;x<=11;x+=1.1){
    box(scene,0x1a537f,x,.95,-4,.016,1.82,.04)
-   box(scene,0x8dd5e8,x,3.5,-4,1.04,2.79,.04)
+   box(scene,0x8dd5e8,x,7.5,-4,1.04,10.79,.04)
    box(scene,0xb9eff5,x,2.24,-3.97,1.04,.24,.04)
  }
  for(let i=0;i<5;i++)box(scene,[0x1d588c,0x206094,0x266da1,0x3480b5,0x56b8cf][i],-5+i*.35,1.07,-3.9,.24,1.56,.05).rotation.z=-.52
- const ctx=document.createElement('canvas').getContext('2d');ctx.canvas.width=1024;ctx.canvas.height=256
- ctx.fillStyle='#4788ac';ctx.font='italic 1000 182px Arial';ctx.fillText('BRISON',10,200);ctx.fillStyle='#8ccace';ctx.fillText('01',758,200)
- const sign=mesh(scene,new T.PlaneGeometry(2.55,.64),white,2.23,1.06,-3.91,true)
- sign.material.map=new T.CanvasTexture(ctx.canvas);sign.material.map.colorSpace=T.SRGBColorSpace;sign.material.transparent=true
- const net=group(scene);net.position.x=-3.38;net.rotation.y=.16
+ const net=group(scene);net.position.x=netX;net.rotation.y=.075
  for(let z=-3;z<=3;z+=.09)box(net,0x103353,0,1.16,z,.008,.76,.008)
  for(let y=.78;y<1.54;y+=.085)box(net,0x103353,0,y,0,.008,.007,6.1)
  box(net,white,0,1.55,0,.04,.065,6.12)
@@ -48,12 +46,13 @@ export function view(el){
    box(net,lime,0,1.57,z,.09,.06,.09)
  }
  function ring(p,c,r,w){return mesh(p,new T.TorusGeometry(r,w,8,52),c,0,0,0,true)}
- function player(ghost){
+ function player(ghost,server=false){
    const g=group(scene),torso=group(g)
+   if(server)g.scale.x=-1
    const shadow=ball(g,0x086b6a,0,.02,0,.48,.013,.24,true)
    shadow.material.transparent=true;shadow.material.opacity=.5
    ball(torso,navy,0,0,0,.137,.115,.185)
-   mesh(torso,new T.CylinderGeometry(.168,.13,.34,24),blue,0,.19,0)
+   mesh(torso,new T.CylinderGeometry(.168,.13,.34,24),server?0xf45036:blue,0,.19,0)
    box(torso,lime,0,.073,0,.257,.034,.27,false)
    ball(torso,skin,-.015,.39,0,.09,.12,.09)
    const head=group(torso);head.position.set(-.053,.542,0);head.rotation.z=-.34
@@ -97,7 +96,20 @@ export function view(el){
      racket.position.set(f.bat.x,f.bat.y,.205);racket.rotation.z=Math.atan2(-f.bat.dx,f.bat.dy);racket.rotation.y=.54
    }
  }
- const main=player(false),ghost=player(true)
+ const main=player(false),ghost=player(true),server=player(false,true)
+ function serve(b,time){
+   // Mirrored local frame. Rotate the racket through the launch point.
+   const dy=b.y-.99,dx=-Math.sqrt(.89**2-dy**2)
+   const x=-b.x-dx+.04
+   const actor={x,y:.65,feet:[x-.15,x+.15]}
+   const ready=pose(actor,0,{high:1})
+   const phase=Math.max(-1,Math.min(1,time/.38))
+   const theta=Math.atan2(dy,dx)-Math.sin(phase*Math.PI/2)*.74
+   const u=Math.cos(theta),v=Math.sin(theta),p=ready.arm[0]
+   ready.arm=ik(p,{x:p.x+.46*u,y:p.y+.46*v},.24,-1)
+   const hand=ready.arm[2]
+   server({...actor,...ready,bat:{x:hand.x+.43*u,y:hand.y+.43*v,dx:u,dy:v}})
+ }
  const bird=group(scene)
  mesh(bird,new T.CylinderGeometry(.085,.035,.146,14,1,true),white,0,.09,0,true)
  ball(bird,0xffdd3b,0,0,0,.045,.045,.045,true)
@@ -117,22 +129,47 @@ export function view(el){
  const gap=rod(scene,0xff7950,.015,true)
  const spot=ring(scene,0xffed54,.088,.015)
  const base=ring(scene,lime,.32,.017);base.rotation.x=Math.PI/2
+ const cue=group(scene)
+ for(const side of [-1,1]){
+   const stroke=box(cue,lime,.061*side,0,0,.16,.038,.022)
+   stroke.rotation.z=-side*.62
+ }
+ const grip=ring(scene,white,.186,.008)
  const support=rod(scene,lime,.017,true)
  let w,h,width,height,cx
  function resize(){
    w=el.clientWidth;h=el.clientHeight
-   width=Math.max(5.7,w/h*4.28);height=width*h/w;cx=width<7?-.99:-.74
+   renderer.setPixelRatio(Math.min(devicePixelRatio,2,Math.sqrt(3200000/(w*h))))
+   renderer.setSize(w,h,false)
+ }
+ function frameCamera(progress){
+   const k=progress*progress*(3-2*progress)
+   const wide=w/h>=1.1
+   const full=Math.max(8.65,w/h*4.24),close=wide?full:Math.max(5.55,w/h*4.55)
+   width=full+(close-full)*k;height=width*h/w;cx=-1.66+(wide?0:.87*k)
    Object.assign(camera,{left:-width/2,right:width/2,top:height/2,bottom:-height/2})
    camera.position.set(cx,4.03,10);camera.lookAt(cx,1.33,0);camera.updateProjectionMatrix()
-   renderer.setSize(w,h,false)
  }
  new ResizeObserver(resize).observe(el);resize()
  function project(x,y,z=0){
    const p=V(x,y,z).project(camera)
    return [(p.x+1)*w/2,(1-p.y)*h/2]
  }
- function draw(f,other,frames,i,edit,stop,a){
+ function draw(f,other,frames,i,edit,stop,a,windup){
+   frameCamera(Math.min(i/decision,1))
+   serve(frames[0].b,windup<0?windup:i/120)
+   halo.visible=windup>=0
    main(f);ghost(other)
+   const bat=edit&&other?other.bat:f.bat
+   grip.visible=edit
+   grip.position.set(bat.x,bat.y,.25)
+   cue.visible=edit&&isFinite(a.jump)
+   if(cue.visible){
+     const at=frames[decision+Math.round(a.jump/dt)].b
+     cue.position.set(at.x,at.y-.25,.31)
+   }
+   halo.material.color.set(stop?(f.hit?lime:0xff8152):0xffed64)
+   halo.scale.setScalar(edit?1.45:1)
    const b=f.b
    bird.position.set(b.x,b.y,.26);bird.rotation.z=Math.atan2(b.u,-b.v)
    com.position.set(f.x,f.y,.31);border.position.copy(com.position)
@@ -146,16 +183,16 @@ export function view(el){
      if(m.visible)m.position.set(pt.b.x,pt.b.y,.19)
    })
    trail.forEach((m,j)=>{
-     const pt=frames[84+j*6];m.visible=!!pt&&84+j*6<i
+     const pt=frames[decision+j*6];m.visible=!!pt&&decision+j*6<i
      if(m.visible)m.position.set(pt.x,pt.y,.28)
    })
    spot.visible=stop||edit
-   const target=edit?frames[252].b:b
+   const target=edit?frames[decision+contact].b:b
    spot.position.set(target.x,target.y,.29)
    const v=V(b.x,b.y,.3)
    gap(v,stop?V(f.c.x,f.c.y,.3):v)
    renderer.render(scene,camera)
-   return project(a.x,0,.65)
+   return bat
  }
  return {draw,project,x:px=>cx+(px/w-.5)*width}
 }

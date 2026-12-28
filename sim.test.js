@@ -35,3 +35,12 @@ test('bounded movement, fixed link lengths, no hits without contact',()=>{
    }
  }
 })
+import {netX} from './src/sim.js'
+test('all incoming shuttles clear the net before the editing pause',()=>{
+ for(const feed of [0,1,2]){
+   const {frames}=run(0,Infinity,feed)
+   const crossing=frames.findIndex(f=>f.b.x>=netX)
+   assert.ok(crossing>0&&crossing<decision)
+   assert.ok(frames[crossing-1].b.y>1.55+.06)
+ }
+})
