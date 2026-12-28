@@ -38,7 +38,7 @@ export function limb(root, target, pole, a = UPPER, b = LOWER, minimum = 0.135) 
   return [root, joint, offset(root, dir, d)]
 }
 
-export function trunk(f, lean = 0, bend = 0, twist = 0, raise = 0, pelvisTurn = 0) {
+export function trunk(f, lean = 0, bend = 0, twist = 0, raise = 0, pelvisTurn = 0, sideBend = 0) {
   const pelvisYaw = f.yaw * 0.36 + pelvisTurn
   const pelvisR = yawR(pelvisYaw)
   const hips = [-1, 1].map((sign) => offset(f.p, pelvisR, HIPS * sign))
@@ -57,6 +57,10 @@ export function trunk(f, lean = 0, bend = 0, twist = 0, raise = 0, pelvisTurn = 
   })
   const spine = V(Math.sin(lean), Math.cos(lean))
   const side = yawR(twist).applyAxisAngle(right, -lean)
+  if (sideBend) {
+    spine.applyAxisAngle(forward, sideBend)
+    side.applyAxisAngle(forward, sideBend)
+  }
   const forwardAxis = newCross(spine, side)
   const neck = offset(pelvis, spine, 0.545)
   const l = offset(neck, side, -SHOULDER).addScaledVector(up, -raise * 0.46)
@@ -174,8 +178,23 @@ function elbow(origin, wrist, axis = 1) {
   const pole = V(-0.38 - 0.36 * Math.max(0, v.y), -0.54 + 0.22 * v.x, 1.12 * axis)
   return limb(origin, wrist, pole)
 }
-export function rig(body, hand, d, n, other, pole) {
+
+// The thumb follows the shaft. Keep the palm on the forehand bevel even
+// when the forearm lines up with the shaft and the cross product vanishes.
+export function palmAxis({ arm, bat }) {
+  const forearm = diff(arm[2], arm[1]).normalize()
+  const palm = V().crossVectors(bat.d, forearm)
+  return palm.addScaledVector(bat.n, Math.max(0, 0.38 - palm.dot(bat.n))).normalize()
+}
+
+export function rig(body, hand, d, n, other, pole, roll = 0) {
   const arm = pole ? limb(body.r, hand, pole) : elbow(body.r, hand)
+  // Pronation turns the entire racket about the solved forearm axis.
+  if (roll) {
+    const forearm = diff(arm[2], arm[1]).normalize()
+    d = d.clone().applyAxisAngle(forearm, roll)
+    n = n.clone().applyAxisAngle(forearm, roll)
+  }
   const off = elbow(body.l, other, -1)
   const bat = { ...plane(d, n), p: offset(arm[2], d, SHAFT) }
   return { ...body, arm, off, bat }

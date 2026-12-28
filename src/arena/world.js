@@ -30,7 +30,7 @@ export function world() {
     ghost?.(shot.ghost, ball.p)
     athleteA(left, ball.p)
     athleteB(red, mirror(ball.p))
-    shuttle(ball.p, ball.v, shot.size ?? 1.42)
+    shuttle(ball.p, shot.corkDirection ?? ball.v, shot.size ?? 1.42)
     renderer.render(scene, glass.camera)
     return renderer.domElement
   }

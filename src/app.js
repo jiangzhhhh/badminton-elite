@@ -50,6 +50,8 @@ const game = new Session({
     audio.emit(id, data)
   },
 })
+if (new URLSearchParams(location.search).get('mode') === 'serve') game.changeMode('serve')
+
 function welcome(message = '') {
   const w = canvas.clientWidth,
     h = canvas.clientHeight

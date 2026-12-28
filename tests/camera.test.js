@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { V, mirror } from '../src/core/math.js'
 import { shotPlan } from '../src/core/contact.js'
+import { servicePlan, SERVES } from '../src/core/service.js'
 import { opening } from '../src/core/rally.js'
 import { solve, frameAt } from '../src/core/session.js'
 import { lens, director, orbitView } from '../src/arena/camera.js'
@@ -81,5 +82,41 @@ test('a screen projection round-trips into the same wrist interaction plane whil
     const a = V(-3.19, 2.17, -0.02)
     const [x, y] = lens3d.project(a)
     near(lens3d.intersect(x, y, a).distanceTo(a), 0)
+  }
+})
+
+test('serve replays frame the grip up close, then pull back with the shuttle', () => {
+  const entry = opening('serve', 123)
+  const glass = lens()
+  for (const key of SERVES.keys()) {
+    const round = solve(entry, servicePlan(key))
+    for (const [w, h] of screens) {
+      glass.resize(w, h)
+      for (const angle of [0, 1, 2]) {
+        const camera = (phase, time) => director({ round, phase, time }, w / h, angle)
+        const pose = frameAt(round, 0).left
+        function armSize(phase) {
+          glass.set(camera(phase, 0))
+          const [x, y] = glass.project(pose.arm[2])
+          const [u, v] = glass.project(pose.r)
+          return Math.hypot(x - u, y - v)
+        }
+        if (w >= h) assert.ok(armSize('film') > 1.5 * armSize('play'))
+        if (w >= h && angle === 1) {
+          glass.set(camera('film', 0))
+          const [x, y] = glass.project(pose.off[2])
+          const [a, b] = glass.project(pose.arm[2])
+          assert.ok(Math.hypot(x - a, y - b) > h * 0.035, 'release hand covers the grip in side view')
+        }
+        for (const t of [round.start, -round.serve.fall, -0.06, 0, 0.045, 0.095, 0.16, 0.24, 0.32]) {
+          glass.set(camera('film', t))
+          const { ball, left } = frameAt(round, t)
+          for (const point of [ball.p, left.arm[1], left.arm[2], left.bat.p]) {
+            checkScreen(glass, point, w, h, 'serve replay ' + angle + ' ' + t)
+          }
+        }
+        assert.deepEqual(camera('film', 0.4), camera('play', 0.4))
+      }
+    }
   }
 })

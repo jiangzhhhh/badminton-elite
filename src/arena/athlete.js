@@ -1,8 +1,8 @@
 import * as T from 'three'
 import { V, diff, offset, up, forward, right, yawR, clamp } from '../core/math.js'
 import { THIGH, SHIN } from '../core/movement.js'
-import { UPPER, LOWER, SHAFT, LONG, WIDE } from '../core/rig.js'
-import { Shapes, axis, frame, orient, shaded } from './geometry.js'
+import { UPPER, LOWER, SHAFT, LONG, WIDE, palmAxis } from '../core/rig.js'
+import { Shapes, axis, frame, orient, direction, shaded } from './geometry.js'
 
 const white = 0xf4f5ef,
   ink = 0x101834,
@@ -249,21 +249,58 @@ function forearm(c, main) {
     [0.111, 0.048, 0.045],
     [0.215, 0.032, 0.032],
     [0.26, 0.029, 0.031],
-    [LOWER, 0.034, 0.028],
+    [main ? LOWER - 0.026 : LOWER, 0.028, 0.027],
   ])
   if (main)
     s.loft(white, [
       [0.185, 0.042, 0.039],
       [0.248, 0.035, 0.036],
     ])
+      .egg(c.skin, 0, LOWER - 0.026, 0, 0.028, 0.023, 0.027)
       .tube(c.panel, V(0, 0.193), V(0, 0.206), 0.043)
       .tube(c.pop, V(0, 0.224), V(0, 0.238), 0.038)
   else {
-    s.egg(c.skin, 0, 0.315, 0, 0.024, 0.061, 0.041)
-    for (let i = -1.5; i < 2; i++)
-      s.tube(c.skin, V(0, 0.342, 0.017 * i), V(0.017, 0.395 - 0.01 * Math.abs(i), 0.023 * i), 0.009, 0.007, 7)
-    s.tube(c.skin, V(0.003, 0.297, 0.019), V(0.019, 0.34, 0.063), 0.015, 0.011, 7)
+    s.egg(c.skin, 0, 0.315, 0, 0.024, 0.056, 0.041)
+    for (let i = 0; i < 4; i++) {
+      const z = (i - 1.5) * 0.018
+      const y = 0.376 - 0.006 * (3 - i)
+      digit(s, c.skin, V(0, 0.343, z), V(0.004, y, z), V(0.015, y + 0.011, z - 0.003), 0.009)
+    }
+    digit(s, c.skin, V(0.004, 0.304, 0.018), V(0.023, 0.331, 0.043), V(0.031, 0.36, 0.028), 0.013)
   }
+  return s
+}
+function digit(s, color, base, joint, tip, r) {
+  s.tube(color, base, joint, r * 1.12, r, 8)
+    .egg(color, joint.x, joint.y, joint.z, r, r, r, 8)
+    .tube(color, joint, tip, r, r * 0.84, 8)
+    .egg(color, tip.x, tip.y, tip.z, r * 0.84, r * 0.84, r * 0.84, 8)
+}
+function rightHand(c) {
+  const s = new Shapes()
+  s.egg(c.skin, 0.004, -0.003, -0.018, 0.038, 0.045, 0.021).egg(
+    c.skin,
+    0.025,
+    -0.009,
+    -0.004,
+    0.028,
+    0.038,
+    0.028
+  )
+  for (let i = 0; i < 4; i++) {
+    const y = (i - 1.5) * 0.019
+    const knuckle = V(-0.023, y, -0.011)
+    s.egg(c.skin, knuckle.x, y, knuckle.z, 0.013, 0.011, 0.016, 9)
+    digit(
+      s,
+      c.skin,
+      knuckle,
+      V(-0.026, y + 0.002, 0.015),
+      V(0.003, y + (i === 3 ? 0.009 : 0.004), 0.023),
+      0.01
+    )
+  }
+  digit(s, c.skin, V(0.029, -0.006, -0.009), V(0.032, 0.017, 0.012), V(0.01, 0.012, 0.029), 0.013)
   return s
 }
 function racket(c) {
@@ -283,9 +320,6 @@ function racket(c) {
     s.block(white, WIDE * n, SHAFT, 0, 0.0016, LONG * 2 * k, 0.0012)
     s.block(white, 0, SHAFT + LONG * n, 0, WIDE * 2 * k, 0.0016, 0.0012)
   }
-  s.egg(c.skin, -0.014, 0, 0, 0.032, 0.046, 0.039)
-  for (let j = 0; j < 4; j++) s.egg(c.skin, 0.012, -0.03 + j * 0.018, 0.007, 0.019, 0.011, 0.028, 8)
-  s.egg(c.skin, 0.009, 0.023, -0.015, 0.02, 0.028, 0.014, 10, roll(-0.54))
   return s
 }
 function shadow(parent, alpha) {
@@ -338,7 +372,8 @@ export function athlete(scene, rival = false, ghost = false) {
   const torso = jersey(c).build(mat, group),
     short = shorts(c).build(mat, group)
   const head = face(c, rival).build(mat, group),
-    bat = racket(c).build(mat, group)
+    bat = racket(c).build(mat, group),
+    hand = rightHand(c).build(mat, group)
   const legs = [-1, 1].map((i) => [upperLeg(c, i), lowerLeg(c), shoe(c)].map((s) => s.build(mat, group)))
   const arms = [true, false].map((main) => [upperArm(c), forearm(c, main)].map((s) => s.build(mat, group)))
   const baseShadow = shadow(group, 0.55)
@@ -365,7 +400,7 @@ export function athlete(scene, rival = false, ghost = false) {
     fragmentShader: 'void main(){gl_FragColor=vec4(.017,.046,.111,.32);}',
   })
   if (!ghost)
-    for (const m of [torso, short, head, bat, ...legs.flat(), ...arms.flat()]) {
+    for (const m of [torso, short, head, bat, hand, ...legs.flat(), ...arms.flat()]) {
       const flat = new T.Mesh(m.geometry, flatMat)
       flat.frustumCulled = false
       flat.renderOrder = -1
@@ -404,6 +439,10 @@ export function athlete(scene, rival = false, ghost = false) {
     }
     bat.position.copy(body.arm[2])
     bat.quaternion.copy(frame(body.bat.across, body.bat.d, body.bat.n))
+    // Grip centre is the end of the IK chain. The thumb runs towards
+    // the head and the fingers curl from the far side of the handle.
+    hand.position.copy(bat.position)
+    hand.quaternion.copy(direction(body.bat.d, palmAxis(body)))
     baseShadow.position.set(body.pelvis.x, 0.005, body.pelvis.z)
     baseShadow.scale.set(2.03, 1.07, 1)
     baseShadow.material.uniforms.alpha.value = body.air ? 0.23 : 0.55

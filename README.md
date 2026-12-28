@@ -1,6 +1,6 @@
 # AERIS 羽境
 
-**[进入 3D 训练场](https://jiangzhhhh.github.io/badminton-elite/)**　·　[看 38 秒实机演示](https://jiangzhhhh.github.io/badminton-elite/releases/2.0.0/AERIS-demo.mp4)　·　[下载离线版](https://jiangzhhhh.github.io/badminton-elite/releases/2.0.0/AERIS-2.0.0.zip)
+**[进入 3D 训练场](https://jiangzhhhh.github.io/badminton-elite/)**　·　[直接练正手发球](https://jiangzhhhh.github.io/badminton-elite/?mode=serve&v=2.0.1)　·　[看 16 秒发球对照](https://jiangzhhhh.github.io/badminton-elite/releases/2.0.1/AERIS-forehand.mp4)　·　[下载离线版](https://jiangzhhhh.github.io/badminton-elite/releases/2.0.1/AERIS-2.0.1.zip)
 
 同一颗球，先后撤再跳，和原地早跳，会有什么区别？在这座海边球馆里，可以把来球停住，改变站位、躯干和挥拍，再把两次尝试叠在一起看。
 
@@ -17,6 +17,16 @@
 5. **慢放检查。** 「回放」里可以拖进度条，点「触球」或「最近点」定格，再横拖空白场地换视角。
 
 ![用蓝色残影对照上一次站位](media/compare.jpg)
+
+## 正手发球慢放
+
+[![正手高远发球触球定格。左图为 2.0.0，右图为 2.0.1](media/forehand.jpg)](https://jiangzhhhh.github.io/badminton-elite/releases/2.0.1/AERIS-forehand.mp4)
+
+在「正手发球」中试一拍高远球，再换成小球。发球后点「回放」→「触球」，横拖空白场地切换观察角度。
+
+- **从侧面看**，右肘低于肩，拍头从右髋后方摆向前上方。触球时拍头低于握拍手。
+- **从后场看**，球从左手放开，落在身体右前方。拍头在握拍手的右侧，触球后才向身体另一侧随挥。
+- **再试一拍**，保持放球高度和拍面不变，缩短引拍，比较出球速度和落点。
 
 ## 在球场里操作
 
@@ -49,7 +59,9 @@
 - 地面移动受加速度、速度和制动距离限制。脚步交替支撑，起跳包含下沉、蹬地、腾空和落地缓冲。腾空时重心沿抛物线移动。
 - 双方均右手持拍。固定长度的上下肢使用两段式逆向运动学，肩、肘、腕和拍头依次运动。预览、碰撞和渲染采样同一段运动。
 - 触球检测在相邻时间步间检查球头与椭圆拍面的间隙。局部拍速、相对速度、法向和偏心程度决定出球。对手会先规划目标，再尝试拟合能接到球的动作，同样由拍面碰撞生成回球。
-- 这是一套面向动作对照的简化模型。默认辅助对齐来球横向位置，仍可手动修正。重心与支撑为估算值，挥拍由运动控制器驱动。未模拟每块肌肉、羽毛翻转、完整比赛规则或个人体型，数值适合比较同一场景下的差异。
+- 这是一套面向动作对照的简化模型。默认辅助对齐来球横向位置，仍可手动修正。重心与支撑为估算值，挥拍由运动控制器驱动。发球离拍时的球头翻转是视觉近似。未模拟每块肌肉、完整比赛规则或个人体型，数值适合比较同一场景下的差异。
+
+[观看 2.0.0 版训练场概览](https://jiangzhhhh.github.io/badminton-elite/releases/2.0.0/AERIS-demo.mp4) · [查看发布记录](https://github.com/jiangzhhhh/badminton-elite/releases)
 
 ## 本地运行
 

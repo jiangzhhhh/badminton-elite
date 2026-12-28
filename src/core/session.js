@@ -1,7 +1,7 @@
 import { V, clamp, randomStream, lerp, smooth } from './math.js'
 import { sample } from './flight.js'
 import { playShot, shotPlan } from './contact.js'
-import { service, servicePlan } from './service.js'
+import { service, servicePlan, serveDirection } from './service.js'
 import { opening, replyTo, recoveryRun, continuation, MODES } from './rally.js'
 import { assess } from './feedback.js'
 
@@ -48,7 +48,8 @@ export function frameAt(round, time, preview = false) {
       left = round.run.at(dt)
     }
   }
-  return { left, red, ball }
+  const corkDirection = serve || entry.source ? serveDirection(ball.v, time) : ball.v
+  return { left, red, ball, corkDirection }
 }
 
 export class Session {

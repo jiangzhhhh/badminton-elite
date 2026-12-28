@@ -131,6 +131,27 @@ function include(camera, aspect, samples) {
   return camera
 }
 
+const servePullback = 0.32
+
+// Keep the serving arm large enough to inspect at the replay's contact
+// marker. Using simulation time also makes a backwards scrub follow the
+// same camera path. The editor and normal playback keep the entire court.
+function serveReplay(round, time, aspect, angle, wide) {
+  const yaw = angle === 2 ? 1.36 : angle === 1 ? 0 : 0.46
+  const down = angle === 2 ? 0.32 : 0.11
+  const focus = Math.min(1.53, aspect * 1.34)
+  const base = round.entry.start
+  const eye = base.clone().add(V(0.235, 0.94, 0.38))
+  eye.addScaledVector(V(-Math.sin(yaw), Math.tan(down), Math.cos(yaw)), 4.05)
+  const near = { eye, yaw, down, focus }
+  const live = betweenViews(near, wide, smooth(time, 0, servePullback))
+  const cork = time < 0 ? round.serve.release : sample(round.outgoing, time).p
+  return include(live, aspect, [
+    [base, 0.1, 0.86],
+    [cork, 0.137, 0.826],
+  ])
+}
+
 // The held camera only uses information known at the freeze. Editing the
 // strike must never chase the user's pointer with a shifting camera.
 export function director(game, aspect, angle) {
@@ -163,6 +184,8 @@ export function director(game, aspect, angle) {
     moving.push([flight.apex.p, 0.136], [landing, 0.085, 0.827], [flight.pts[0].p])
   }
   include(wide, aspect, moving)
+  if (entry.mine && game.phase === 'film' && game.time < servePullback)
+    return serveReplay(r, game.time, aspect, tactical, wide)
   if (entry.mine) return wide
   const t = game.time
   if (game.phase === 'result') {
