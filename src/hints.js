@@ -14,6 +14,24 @@ function icon(kind){
  function line(path,color=navy,width=6){
    c.strokeStyle=color;c.lineWidth=width;c.stroke(new Path2D(path))
  }
+ if(kind==='prints'){
+   for(const d of [-1,1]){
+     c.save()
+     c.translate(48+17*d,48+6*d);c.rotate(d*.2)
+     c.fillStyle=lime;c.strokeStyle=navy;c.lineWidth=3
+     for(const [y,r] of [[-10,17],[14,8]]){
+       c.beginPath();c.ellipse(0,y,10,r,0,0,Math.PI*2);c.fill();c.stroke()
+     }
+     c.restore()
+   }
+ }else if(kind==='guide'){
+   const path='M49 21L21 48L49 75M24 48H78'
+   line(path,navy,15);line(path,lime,8)
+ }else if(kind==='timing'){
+   line('M30 27L10 48L30 69 M66 27L86 48L66 69',navy,14)
+   line('M30 27L10 48L30 69 M66 27L86 48L66 69',lime,7)
+   circle(48,48,15,navy);circle(48,48,10,lime)
+ }else{
  const main=['play','pause','retry'].includes(kind)
  const bg=kind==='pause'?navy:lime
  circle(48,51,43,'#09294488')
@@ -24,12 +42,7 @@ function icon(kind){
    line(triangle);c.fillStyle=navy;c.fill(new Path2D(triangle))
  }else if(kind==='pause')line('M39 31V63 M57 31V63','white',10)
  else if(kind==='retry')line('M26 43 A22 22 0 1 1 30 60 M24 26L25 45L43 40',navy,7)
- else if(kind==='arrow')line('M56 29L37 47L56 65',navy,10)
  else if(kind==='switch')line('M24 37H69L57 25 M72 57H27L39 69',navy,7)
- else{
-   // Tap hand, with the selected takeoff option below it.
-   line('M38 58L26 43Q25 36 32 38L40 44V23Q45 15 50 23V36Q67 35 68 43L64 59 M31 24L27 20M59 24L63 20',navy,5)
-   for(let i=0;i<3;i++)circle(34+i*14,70,i===Number(kind)?5:3,i===Number(kind)?navy:'#88ac3d')
  }
  const map=new T.CanvasTexture(image)
  map.colorSpace=T.SRGBColorSpace
@@ -52,7 +65,7 @@ export function hints(renderer,canvas,project){
    s.position.set(x,canvas.clientHeight-y,0);s.scale.set(size,size,1)
    zones.push({key,x,y,r:Math.max(24,size*.51)})
  }
- function draw({mode,paused,a,bat,pulse,jumpIndex,opponent}){
+ function draw({mode,paused,a,bat,pulse,timing}){
    const w=canvas.clientWidth,h=canvas.clientHeight
    camera.right=w;camera.top=h;camera.updateProjectionMatrix()
    used=0;zones.length=0
@@ -60,21 +73,23 @@ export function hints(renderer,canvas,project){
    const playSize=96*scale,edge=playSize*.5+Math.max(18,28*scale)
    const active=paused||mode==='edit'||mode==='result'
    add(mode==='result'?'retry':active?'play':'pause','control',w-edge,h-edge,playSize*(active?1+.08*pulse:.82))
+   const margin=22+30*scale
+   add('switch','feed',margin,margin,66*scale)
    if(mode==='edit'){
      const [fx,fy]=project(a.x,0)
      const [rx,ry]=project(bat.x,bat.y,.22)
-     const [px,py]=project(0,.77)
-     const [ox,oy]=project(opponent,1.83)
+     const [px,py]=project(0,.93)
      const unit=project(1,0)[0]-project(0,0)[0]
-     const size=44*scale
+     const size=36*scale
+     add('prints','feet',fx,fy+36*scale,62*scale)
      for(const d of [-1,1]){
-       const span=Math.max(.34*unit+size*.55,43*scale)+pulse*6
-       add('arrow',d===1?'right':'left',fx+d*span,fy,size,d===1?Math.PI:0)
-       const dy=Math.max(.19*unit+size*.55,42*scale)+pulse*6
-       add('arrow',d===1?'down':'up',Math.min(w-size*.55,rx),ry+d*dy,size,d===1?Math.PI/2:-Math.PI/2)
+       add('guide','feet',fx+d*(36+pulse*9)*scale,fy+36*scale,size,d===1?Math.PI:0)
+       const dy=Math.max(.19*unit+size*.52,40*scale)+pulse*6
+       add('guide','arm',rx,ry+d*dy,size,d===1?Math.PI/2:-Math.PI/2)
      }
-     add(String(jumpIndex),'jump',px-Math.max(58*scale,.57*unit),py,60*scale)
-     if(ox>26)add('switch','opponent',ox,oy,52*scale)
+     const up=!Number.isFinite(a.jump)
+     add('guide','jump',px-Math.max(.54*unit,44*scale),py+(up?-1:1)*pulse*12,48*scale,up?-Math.PI/2:Math.PI/2)
+     if(timing)add('timing','timing',...timing,58*scale)
    }
    for(let i=used;i<sprites.length;i++)sprites[i].visible=false
    renderer.autoClear=false

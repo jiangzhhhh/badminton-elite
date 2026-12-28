@@ -110,7 +110,6 @@ export function view(el){
    ready.arm=ik(p,{x:p.x+.46*u,y:p.y+.46*v},.24,-1)
    const hand=ready.arm[2]
    server({...actor,...ready,bat:{x:hand.x+.43*u,y:hand.y+.43*v,dx:u,dy:v}})
-   return -x
  }
  const bird=group(scene)
  mesh(bird,new T.CylinderGeometry(.085,.035,.146,14,1,true),white,0,.09,0,true)
@@ -131,11 +130,6 @@ export function view(el){
  const gap=rod(scene,0xff7950,.015,true)
  const spot=ring(scene,0xffed54,.088,.015)
  const base=ring(scene,lime,.32,.017);base.rotation.x=Math.PI/2
- const cue=group(scene)
- for(const side of [-1,1]){
-   const stroke=box(cue,lime,.061*side,0,0,.16,.038,.022)
-   stroke.rotation.z=-side*.62
- }
  const grip=ring(scene,white,.186,.008)
  const support=rod(scene,lime,.017,true)
  let w,h,width,height,cx
@@ -160,17 +154,14 @@ export function view(el){
  const hud=hints(renderer,el,project)
  function draw(f,other,frames,i,edit,stop,a,windup,controls){
    frameCamera(Math.min(i/decision,1))
-   const opponent=serve(frames[0].b,windup<0?windup:i/120)
-   halo.visible=windup>=0
+   serve(frames[0].b,windup<0?windup:i/120)
+   halo.visible=stop
    main(f);ghost(other)
    const bat=edit&&other?other.bat:f.bat
    grip.visible=edit
    grip.position.set(bat.x,bat.y,.25)
-   cue.visible=edit&&isFinite(a.jump)
-   if(cue.visible){
-     const at=frames[decision+Math.round(a.jump/dt)].b
-     cue.position.set(at.x,at.y-.25,.31)
-   }
+   const at=edit&&Number.isFinite(a.jump)?frames[decision+Math.round(a.jump/dt)].b:null
+   const timing=at?project(at.x,at.y-.4,.26):null
    halo.material.color.set(stop?(f.hit?lime:0xff8152):0xffed64)
    halo.scale.setScalar(edit?1.45:1)
    const b=f.b
@@ -189,13 +180,13 @@ export function view(el){
      const pt=frames[decision+j*6];m.visible=!!pt&&decision+j*6<i
      if(m.visible)m.position.set(pt.x,pt.y,.28)
    })
-   spot.visible=stop||edit
+   spot.visible=stop
    const target=edit?frames[decision+contact].b:b
    spot.position.set(target.x,target.y,.29)
    const v=V(b.x,b.y,.3)
    gap(v,stop?V(f.c.x,f.c.y,.3):v)
    renderer.render(scene,camera)
-   hud.draw({...controls,bat,a,opponent})
+   hud.draw({...controls,bat,a,timing})
    return bat
  }
  return {draw,pick:hud.pick,project,x:px=>cx+(px/w-.5)*width}

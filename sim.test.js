@@ -44,3 +44,12 @@ test('all incoming shuttles clear the net before the editing pause',()=>{
    assert.ok(frames[crossing-1].b.y>1.55+.06)
  }
 })
+test('dragging the racket alters preparation without moving the initial pose',()=>{
+ const action={x:.6,feed:0,high:.6,jump:.18}
+ const first=simulate({...action,tilt:-.4}),second=simulate({...action,tilt:.4})
+ assert.deepEqual(first.frames[decision],second.frames[decision])
+ const ready=decision+Math.round(.31/dt)
+ assert.notDeepEqual(first.frames[ready].bat,second.frames[ready].bat)
+ assert.equal(first.frames[ready].x,second.frames[ready].x)
+ assert.notEqual(first.near,second.near)
+})

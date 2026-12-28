@@ -2,8 +2,8 @@ import {simulate,decision,dt,feeds,clamp,pose} from './sim.js'
 import {view} from './view.js'
 
 const canvas=document.querySelector('canvas'),scene=view(canvas)
-const a={x:0,jump:Infinity,high:1,feed:0}
-const jumps=[Infinity,0,.28]
+const a={x:0,jump:Infinity,high:1,tilt:0,feed:0}
+let preview,previewKey
 let trial,previous,mode,index,windup,drag,bat
 let dirty=true,paused=false,ctx
 function tone(freq){
@@ -28,71 +28,82 @@ function render(pulse){
  const i=Math.floor(index),f=trial.frames[i]
  let ghost=mode!=='intro'&&previous?.frames[i]
  if(mode==='edit'){
-   const target={...f,x:a.x,feet:[a.x-.15,a.x+.15]}
-   ghost=a.x||a.high!==1?{...target,...pose(target,.25,a)}:null
+   const key=JSON.stringify(a)
+   if(key!==previewKey){
+     previewKey=key
+     // Preview the actual apex position, but keep the arm in preparation.
+     const air=Number.isFinite(a.jump)
+     const peak=air?simulate(a,true).frames[decision+Math.round((a.jump+.42)/dt)]:null
+     const x=peak?.x??a.x
+     const target={x,y:peak?.y??f.y,air,feet:[x-.15,x+.15]}
+     preview=air||a.x||a.high!==1||a.tilt?{...target,...pose(target,.31,a)}:null
+   }
+   ghost=preview
  }
- bat=scene.draw(f,ghost,trial.frames,i,mode==='edit',mode==='result',a,windup,{mode,paused,pulse,jumpIndex:jumps.indexOf(a.jump)})
+ bat=scene.draw(f,ghost,trial.frames,i,mode==='edit',mode==='result',a,windup,{mode,paused,pulse})
 }
 function pick(x,y){
  const key=scene.pick(x,y)
- if(key==='up'||key==='down')return 'arm'
- if(key==='left'||key==='right')return 'feet'
  if(key)return key
- if(mode!=='edit')return mode
- const dist=([u,v])=>Math.hypot(u-x,v-y)
- const {b,bat:original}=trial.frames[decision]
- const near=(p,r)=>dist(scene.project(p.x,p.y,.23))<Math.max(38,r)
+ if(mode!=='edit')return 'court'
  const unit=scene.project(1,0)[0]-scene.project(0,0)[0]
- if(near(b,.32*unit))return 'ball'
- if(near(bat,.28*unit)||near(original,.24*unit))return 'arm'
- if(y>=scene.project(0,.33)[1])return 'feet'
- if(Math.abs(scene.x(x))<Math.max(38/unit,.4)&&y>scene.project(0,1.55)[1])return 'jump'
- if(scene.x(x)<-3.7)return 'opponent'
+ const near=(p,r)=>Math.hypot(x-p[0],y-p[1])<Math.max(30,r*unit)
+ if(near(scene.project(bat.x,bat.y,.23),.235))return 'arm'
+ for(const body of [trial.frames[decision],preview]){
+   if(!body)continue
+   if(near(scene.project(body.x,body.y+.2),.39))return 'jump'
+   if(near(scene.project(body.bat.x,body.bat.y,.23),.215))return 'arm'
+   if(near(scene.project(body.x,body.y-.55),.34))return 'feet'
+ }
  return 'court'
 }
 canvas.onpointerdown=e=>{
  if(drag||e.button!==0)return
+ const x=e.clientX,y=e.clientY,kind=pick(x,y)
+ if(kind==='court')return
  if(window.AudioContext){ctx??=new AudioContext();if(ctx.state==='suspended')ctx.resume()}
- const x=e.clientX,y=e.clientY
  canvas.setPointerCapture(e.pointerId)
- const off=a.x-scene.x(x),arrow=scene.pick(x,y)
- drag={id:e.pointerId,x,y,kind:pick(x,y),mode,high:a.high,arrow,off:arrow||Math.abs(off)<.28?off:0}
+ drag={id:e.pointerId,x,y,kind,mode,start:{...a}}
 }
 canvas.onpointermove=e=>{
  if(e.pointerType==='mouse'&&!drag){
    const key=pick(e.clientX,e.clientY)
-   canvas.style.cursor=key==='court'||key==='intro'?'default':['feet','arm'].includes(key)?'grab':'pointer'
+   canvas.style.cursor=key==='court'?'default':['feed','control'].includes(key)?'pointer':'grab'
  }
  if(!drag||drag.id!==e.pointerId||drag.mode!==mode)return
  const dx=e.clientX-drag.x,dy=e.clientY-drag.y
- if(Math.hypot(dx,dy)<5)return
+ if(!drag.moved&&Math.hypot(dx,dy)<6)return
  drag.moved=true
- if(drag.kind==='feet')a.x=clamp(Math.round((scene.x(e.clientX)+drag.off)*20)/20,-1,1)
- if(drag.kind==='arm')a.high=clamp(drag.high-dy/Math.max(65,canvas.clientHeight*.12),0,1)
+ const start=drag.start,delta=scene.x(e.clientX)-scene.x(drag.x)
+ if(drag.kind==='feet')a.x=clamp(Math.round((start.x+delta)*20)/20,-1,1)
+ if(drag.kind==='arm'){
+   const unit=scene.project(1,0)[0]-scene.project(0,0)[0]
+   a.high=clamp(start.high-dy/Math.max(52,unit*.42),0,1)
+   a.tilt=clamp(start.tilt-delta*.48-dy/(unit*1.3),-.43,.66)
+ }
+ if(drag.kind==='jump'){
+   const next=dy<-20?(Number.isFinite(start.jump)?start.jump:0):dy>20?Infinity:start.jump
+   if(a.jump!==next)tone(Number.isFinite(next)?680:320)
+   a.jump=next
+ }
+ if(drag.kind==='timing'){
+   const frames=trial.frames,at=t=>frames[decision+Math.round(t/dt)].b.x
+   const x=at(start.jump)+delta
+   let tick=0
+   while(tick<84&&at(tick*dt)<x)tick++
+   a.jump=tick*dt
+ }
  dirty=true
 }
 canvas.onpointerup=e=>{
  if(!drag||drag.id!==e.pointerId)return
  const d=drag;drag=null
- if(mode!==d.mode)return
- const dx=e.clientX-d.x,dy=e.clientY-d.y
- if(d.moved){
-   if(['court','result','opponent'].includes(d.kind)&&Math.abs(dx)>Math.max(65,canvas.clientWidth*.12)&&Math.abs(dx)>Math.abs(dy))serve(dx<0?1:-1)
-   return
- }
- if(d.kind==='control'&&mode==='edit')play()
- else if(d.kind==='control'&&mode==='intro')paused=!paused
- else if(mode==='result')serve()
- else if(mode==='play'||mode==='replay')paused=!paused
- else if(d.kind==='ball')play()
- else if(d.kind==='opponent')serve(1)
- else if(d.arrow==='left'||d.arrow==='right')a.x=clamp(Math.round(a.x*20+(d.arrow==='left'?-6:6))/20,-1,1)
- else if(d.arrow==='up'||d.arrow==='down')a.high=d.arrow==='up'?1:0
- else if(d.kind==='feet')a.x=clamp(Math.round(scene.x(d.x)*20)/20,-1,1)
- else if(d.kind==='arm')a.high=a.high>.5?0:1
- else if(d.kind==='jump'){
-   a.jump=jumps[(jumps.indexOf(a.jump)+1)%3]
-   tone(360+150*jumps.indexOf(a.jump))
+ if(mode!==d.mode||d.moved)return
+ if(d.kind==='feed')serve(1)
+ if(d.kind==='control'){
+   if(mode==='edit')play()
+   else if(mode==='result')serve()
+   else paused=!paused
  }
  dirty=true
 }

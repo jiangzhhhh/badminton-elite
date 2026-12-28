@@ -63,7 +63,7 @@ export function ik(p,q,len,pole){
  return [p,{x:p.x+(dx*r/2-dy*h)/d,y:p.y+(dy*r/2+dx*h)/d},{x:p.x+dx*r/d,y:p.y+dy*r/d}]
 }
 export function pose(s,t,a){
- const k=smooth((t-.54)/.32), angle=-.94+1.88*k
+ const k=smooth((t-.54)/.32), angle=-.94+1.88*k+(a.tilt??0)*smooth(t/.3)*(1-k)
  const dx=-Math.sin(angle),dy=Math.cos(angle)
  const shoulder={x:s.x-.04,y:s.y+.34}
  const reach=.47-.15*(1-a.high)*smooth(t/.24)
