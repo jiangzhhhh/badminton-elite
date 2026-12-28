@@ -1,10 +1,11 @@
+import {hints} from './hints.js'
 import {ik,pose,decision,netX,dt,contact} from './sim.js'
 import * as T from 'three'
 const V=(...args)=>new T.Vector3(...args)
 export function view(el){
  const scene=new T.Scene(),camera=new T.OrthographicCamera(-4,4,2,-2,.1,60)
  const renderer=new T.WebGLRenderer({canvas:el,antialias:true})
- 
+
  scene.background=new T.Color(0x137d86)
  const light=new T.DirectionalLight(0xfff3de,2.25)
  light.position.set(-4,8,4);scene.add(light,new T.HemisphereLight(0xf4fbff,0x96bfde,1.8))
@@ -36,7 +37,7 @@ export function view(el){
    box(scene,0xb9eff5,x,2.24,-3.97,1.04,.24,.04)
  }
  for(let i=0;i<5;i++)box(scene,[0x1d588c,0x206094,0x266da1,0x3480b5,0x56b8cf][i],-5+i*.35,1.07,-3.9,.24,1.56,.05).rotation.z=-.52
- const net=group(scene);net.position.x=netX;net.rotation.y=.075
+ const net=group(scene);net.position.x=netX
  for(let z=-3;z<=3;z+=.09)box(net,0x103353,0,1.16,z,.008,.76,.008)
  for(let y=.78;y<1.54;y+=.085)box(net,0x103353,0,y,0,.008,.007,6.1)
  box(net,white,0,1.55,0,.04,.065,6.12)
@@ -109,6 +110,7 @@ export function view(el){
    ready.arm=ik(p,{x:p.x+.46*u,y:p.y+.46*v},.24,-1)
    const hand=ready.arm[2]
    server({...actor,...ready,bat:{x:hand.x+.43*u,y:hand.y+.43*v,dx:u,dy:v}})
+   return -x
  }
  const bird=group(scene)
  mesh(bird,new T.CylinderGeometry(.085,.035,.146,14,1,true),white,0,.09,0,true)
@@ -155,9 +157,10 @@ export function view(el){
    const p=V(x,y,z).project(camera)
    return [(p.x+1)*w/2,(1-p.y)*h/2]
  }
- function draw(f,other,frames,i,edit,stop,a,windup){
+ const hud=hints(renderer,el,project)
+ function draw(f,other,frames,i,edit,stop,a,windup,controls){
    frameCamera(Math.min(i/decision,1))
-   serve(frames[0].b,windup<0?windup:i/120)
+   const opponent=serve(frames[0].b,windup<0?windup:i/120)
    halo.visible=windup>=0
    main(f);ghost(other)
    const bat=edit&&other?other.bat:f.bat
@@ -192,7 +195,8 @@ export function view(el){
    const v=V(b.x,b.y,.3)
    gap(v,stop?V(f.c.x,f.c.y,.3):v)
    renderer.render(scene,camera)
+   hud.draw({...controls,bat,a,opponent})
    return bat
  }
- return {draw,project,x:px=>cx+(px/w-.5)*width}
+ return {draw,pick:hud.pick,project,x:px=>cx+(px/w-.5)*width}
 }

@@ -24,16 +24,20 @@ function serve(change=0){
 function play(){
  trial=simulate(a);mode='play';index=decision;dirty=true;tone(500)
 }
-function render(){
+function render(pulse){
  const i=Math.floor(index),f=trial.frames[i]
  let ghost=mode!=='intro'&&previous?.frames[i]
  if(mode==='edit'){
    const target={...f,x:a.x,feet:[a.x-.15,a.x+.15]}
    ghost=a.x||a.high!==1?{...target,...pose(target,.25,a)}:null
  }
- bat=scene.draw(f,ghost,trial.frames,i,mode==='edit',mode==='result',a,windup)
+ bat=scene.draw(f,ghost,trial.frames,i,mode==='edit',mode==='result',a,windup,{mode,paused,pulse,jumpIndex:jumps.indexOf(a.jump)})
 }
 function pick(x,y){
+ const key=scene.pick(x,y)
+ if(key==='up'||key==='down')return 'arm'
+ if(key==='left'||key==='right')return 'feet'
+ if(key)return key
  if(mode!=='edit')return mode
  const dist=([u,v])=>Math.hypot(u-x,v-y)
  const {b,bat:original}=trial.frames[decision]
@@ -51,10 +55,14 @@ canvas.onpointerdown=e=>{
  if(window.AudioContext){ctx??=new AudioContext();if(ctx.state==='suspended')ctx.resume()}
  const x=e.clientX,y=e.clientY
  canvas.setPointerCapture(e.pointerId)
- const off=a.x-scene.x(x)
- drag={id:e.pointerId,x,y,kind:pick(x,y),mode,high:a.high,off:Math.abs(off)<.28?off:0}
+ const off=a.x-scene.x(x),arrow=scene.pick(x,y)
+ drag={id:e.pointerId,x,y,kind:pick(x,y),mode,high:a.high,arrow,off:arrow||Math.abs(off)<.28?off:0}
 }
 canvas.onpointermove=e=>{
+ if(e.pointerType==='mouse'&&!drag){
+   const key=pick(e.clientX,e.clientY)
+   canvas.style.cursor=key==='court'||key==='intro'?'default':['feet','arm'].includes(key)?'grab':'pointer'
+ }
  if(!drag||drag.id!==e.pointerId||drag.mode!==mode)return
  const dx=e.clientX-drag.x,dy=e.clientY-drag.y
  if(Math.hypot(dx,dy)<5)return
@@ -72,10 +80,14 @@ canvas.onpointerup=e=>{
    if(['court','result','opponent'].includes(d.kind)&&Math.abs(dx)>Math.max(65,canvas.clientWidth*.12)&&Math.abs(dx)>Math.abs(dy))serve(dx<0?1:-1)
    return
  }
- if(mode==='result')serve()
+ if(d.kind==='control'&&mode==='edit')play()
+ else if(d.kind==='control'&&mode==='intro')paused=!paused
+ else if(mode==='result')serve()
  else if(mode==='play'||mode==='replay')paused=!paused
  else if(d.kind==='ball')play()
  else if(d.kind==='opponent')serve(1)
+ else if(d.arrow==='left'||d.arrow==='right')a.x=clamp(Math.round(a.x*20+(d.arrow==='left'?-6:6))/20,-1,1)
+ else if(d.arrow==='up'||d.arrow==='down')a.high=d.arrow==='up'?1:0
  else if(d.kind==='feet')a.x=clamp(Math.round(scene.x(d.x)*20)/20,-1,1)
  else if(d.kind==='arm')a.high=a.high>.5?0:1
  else if(d.kind==='jump'){
@@ -86,7 +98,8 @@ canvas.onpointerup=e=>{
 }
 canvas.onlostpointercapture=e=>{if(e.pointerId===drag?.id)drag=null}
 canvas.oncontextmenu=e=>e.preventDefault()
-let last=0
+const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+let last=0,lastHint=0,hintStart=0,hintState
 function loop(now){
  const elapsed=Math.min(.08,(now-last)/1000);last=now
  if(!paused&&mode!=='edit'&&mode!=='result'){
@@ -102,7 +115,14 @@ function loop(now){
    }else if(mode==='replay'&&index>=trial.near){mode='result';index=trial.near}
    dirty=true
  }
- if(dirty){render();dirty=false}
+ const state=paused?'paused':mode
+ if(state!==hintState){hintStart=now;hintState=state}
+ const age=now-hintStart
+ const animate=!reduced.matches&&['edit','paused','result'].includes(state)&&age<2700
+ if(dirty||animate&&now-lastHint>=50||lastHint<hintStart+2700&&age>=2700){
+   render(animate?Math.sin(age*Math.PI/900)**2:0)
+   lastHint=now;dirty=false
+ }
  requestAnimationFrame(loop)
 }
 new ResizeObserver(()=>{dirty=true;drag=null}).observe(canvas)
