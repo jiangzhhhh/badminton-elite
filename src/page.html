@@ -1,0 +1,22 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Brison · 羽毛球实验室</title><style>/*STYLE*/</style></head>
+<body><main>
+<header><div class="logo"><svg viewBox="0 0 40 40"><g transform="rotate(40 20 20)" stroke="#10264a" stroke-width="2.2" fill="white" stroke-linejoin="round"><path d="M14 27 8 6l6 3 6-5 6 5 6-3-6 21Z"/><path d="M14 9l4 17m8-17-4 17"/><path fill="#daff55" d="M14 26h12v3a6 6 0 0 1-12 0Z"/></g></svg></div><strong>BRISON <i>LAB</i></strong><span>羽毛球实验室</span><div class="space"></div><button id="sound" aria-label="音效"></button><button id="help" aria-label="玩法说明">?</button></header>
+<section id="court">
+<div id="canvas"></div>
+<div class="top"><button id="feed">01　后场高球 ⌄</button><span id="phase"></span><div class="space"></div><button id="slow">1×</button><button id="pause" aria-label="暂停或继续">Ⅱ</button></div>
+<div id="handle">‹　脚印　›</div>
+<div id="msg" role="status"></div>
+</section>
+<article>
+<div class="title"><b id="instruction">试试怎么接住这颗球</b><div class="space"></div><button id="compare">叠加上次</button><button id="reset">↺ 重来</button></div>
+<div class="controls">
+<div><label>01　脚步</label><div class="seg" id="move"><button>← 往前</button><button>原地</button><button>往后 →</button></div></div>
+<div><label>02　起跳</label><div class="seg" id="jump"><button>不跳</button><button>马上跳</button><button>晚点跳</button></div></div>
+<div><label>03　伸手</label><div class="seg" id="arm"><button>弯一点</button><button>伸高</button></div></div>
+<button id="go">▶　试试看</button>
+</div>
+</article>
+<footer><span>●　羽毛球</span><span>●　身体重心</span><span>◌　伸拍范围</span><div class="space"></div>BRISON　/　01</footer>
+</main>
+<dialog><h2>🏸 找到击球点</h2><p>球从左边来。看黄点，猜猜它要飞到哪里？</p><p>① 拖动脚印选站位，或点「往前」「往后」。</p><p>② 选什么时候跳。拖动拍头上下调整伸手高度。</p><p>③ 点「试试看」。停在最近的一刻时，看看球离拍子有多远。</p><p>再来一次，只改一个动作。打开「叠加上次」，看看蓝色影子跟你有什么不同。</p><p>左上角换球，右上角切换慢动作。虚线圈是伸拍上限，能不能赶到还得看时间。</p><button id="close">我知道啦</button></dialog>
+<script>/*GAME*/</script></body></html>

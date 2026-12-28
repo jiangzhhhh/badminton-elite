@@ -1,0 +1,37 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {simulate,dt,decision} from './src/sim.js'
+const run=(x=0,jump=Infinity,feed=0,high=1)=>simulate({x,jump,feed,high})
+test('same incoming shuttle, different contact from small steps',()=>{
+ const stay=run(),move=run(.6),early=run(.6,0)
+ assert.ok(stay.best>.1 && !stay.hit && move.hit && !early.hit)
+ assert.deepEqual(stay.frames.slice(0,decision+1),move.frames.slice(0,decision+1))
+ assert.deepEqual(move,run(.6))
+})
+test('jump can help with another feed',()=>{
+ assert.ok(run(0,0,2).hit && !run(0,Infinity,2).hit)
+ assert.ok(run(0,.28,1).hit)
+})
+test('horizontal momentum conserved in flight, including a running jump',()=>{
+ for(const jump of [0,.28]){
+  const air=run(.6,jump).frames.filter(f=>f.air)
+  assert.ok(air.length>90)
+  for(let i=2;i<air.length;i++){
+   assert.ok(Math.abs(air[i].x-2*air[i-1].x+air[i-2].x)<1e-9)
+   assert.ok(Math.abs((air[i].y-2*air[i-1].y+air[i-2].y)/dt**2+9.81)<1e-7)
+  }
+ }
+})
+test('bounded movement, fixed link lengths, no hits without contact',()=>{
+ for(const feed of [0,1,2])for(const x of [-1,-.6,0,.6,1])for(const jump of [Infinity,0,.28])for(const high of [0,1]){
+   const {frames,near,hit}=run(x,jump,feed,high)
+   assert.equal(hit,frames[near].c.gap===0)
+   for(const [i,f] of frames.entries()){
+     if(i)assert.ok(Math.abs(f.x-frames[i-1].x)<=2.701*dt)
+     for(const l of [f.arm,...f.legs])for(const j of [1,2]){
+       const len=Math.hypot(l[j].x-l[j-1].x,l[j].y-l[j-1].y)
+       assert.ok(Math.abs(len-(l===f.arm?.24:.344))<1e-8)
+     }
+   }
+ }
+})

@@ -1,0 +1,1 @@
+{"name":"badminton-elite","private":true,"type":"module","scripts":{"test":"node --test","build":"node build.js","dev":"npm run build && python3 -m http.server 8080 -d docs"},"dependencies":{"esbuild":"0.28.2","three":"0.180.0"}}
