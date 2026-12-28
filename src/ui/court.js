@@ -1,0 +1,472 @@
+import { V, up, offset, clamp } from '../core/math.js'
+import { reachVector } from '../core/rig.js'
+import { sample } from '../core/flight.js'
+import { ink, white, ice, lime, fire } from './paint.js'
+
+const sun = '#ffdc58'
+const tau = 2 * Math.PI
+function flightArc(p, project, path, t0, t1, color, dashed = true) {
+  const pts = []
+  const count = Math.max(12, Math.ceil((t1 - t0) * 54))
+  for (let j = 0; j <= count; j++) {
+    const a = sample(path, t0 + ((t1 - t0) * j) / count).p
+    pts.push(project(a))
+  }
+  const u = p.u
+  p.g.save()
+  p.line(pts, '#0c182c60', 3.5 * u)
+  p.g.shadowBlur = 5 * u
+  p.g.shadowColor = color + 'b0'
+  p.line(pts, color, 2.3 * u, dashed ? [4 * u, 7 * u] : [])
+  p.g.restore()
+}
+function footprint(p, project, center, rx, rz, color, width, dash = []) {
+  const pts = []
+  for (let j = 0; j <= 56; j++) {
+    const a = (j * tau) / 56
+    pts.push(project(V(center.x + rx * Math.cos(a), 0.02, center.z + rz * Math.sin(a))))
+  }
+  p.line(pts, color, width * p.u, dash)
+}
+function pin(p, project, point, color, glow) {
+  const [x, y] = project(point),
+    u = p.u
+  p.glow(x, y, 30 * u, color, 0.32)
+  p.circle(x, y, 12 * u, '#0e192648', '#0c1c29d4', 5 * u)
+  p.circle(x, y, 12 * u, null, color, 2.4 * u)
+  p.circle(x, y, 3.8 * u, color)
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2,
+      r = (15 + 1.8 * glow) * u
+    p.line(
+      [
+        [x + r * Math.cos(a), y + r * Math.sin(a)],
+        [x + (r + 4 * u) * Math.cos(a), y + (r + 4 * u) * Math.sin(a)],
+      ],
+      color,
+      2 * u
+    )
+  }
+}
+function ghostSwing(p, project, shot) {
+  const pts = []
+  for (let i = -13; i <= 12; i++) pts.push(project(shot.poseAt(shot.when + i / 240).bat.p))
+  p.line(pts, '#0c193260', 3 * p.u)
+  p.line(pts, '#dcffffcd', 1.6 * p.u, [3 * p.u, 4 * p.u])
+}
+function trail(p, project, flight, t, hold) {
+  const c = p.g,
+    u = p.u
+  const now = sample(flight, t)
+  const [x, y] = project(now.p)
+  const past = sample(flight, Math.max(0, t - Math.min(0.176, 1.45 / now.v.length())))
+  const [a, b] = project(past.p)
+  if (Math.hypot(a - x, b - y) < 1) return
+  const d = c.createLinearGradient(a, b, x, y)
+  d.addColorStop(0, '#ffb43800')
+  d.addColorStop(0.69, '#fed97ecc')
+  d.addColorStop(1, '#ffffdd')
+  const pts = []
+  for (let j = 0; j <= 14; j++) pts.push(project(sample(flight, past.t + ((t - past.t) * j) / 14).p))
+  c.save()
+  c.globalAlpha = hold ? 0.68 : 0.97
+  c.shadowColor = '#ffa530'
+  c.shadowBlur = 13 * u
+  p.line(pts, d, 4.4 * u)
+  c.globalAlpha = 0.95
+  p.line(pts, d, 1.5 * u)
+  c.restore()
+  p.glow(x, y, 25 * u, '#ffc02b', 0.56)
+  p.circle(x, y, 3.1 * u, '#fffeda')
+}
+
+// The dotted arc follows the outer reachable radius of the shoulder + racket.
+// It is a reference for extension, not an enlarged collision area.
+function extension(p, project, shot, body) {
+  const u = p.u
+  const arc = []
+  for (let i = 0; i < 45; i++) {
+    const a = -0.78 + (2.5 * i) / 44
+    const reference = reachVector({ height: 1.12 * Math.sin(a), reach: 1.18 })
+    if (a > Math.PI * 0.5) reference.x = -Math.min(0.15, reference.x)
+    arc.push(project(reference.add(body.r)))
+  }
+  const from = project(body.r)
+  p.line(arc, '#80f6f6ab', 1.6 * u, [4 * u, 5 * u])
+  p.line([from, project(body.bat.p)], '#9afbf7aa', 1.45 * u, [5 * u, 5 * u])
+  p.circle(from[0], from[1], 4.6 * u, ink, ice, u * 1.5)
+}
+
+function balance(p, project, shot, b, time) {
+  const u = p.u
+  const col = b.air ? sun : shot.analysis.risky ? fire : ice
+  const pos = project(b.mass)
+  const floor = b.mass.clone().setY(0.018)
+  const path = []
+  for (let i = 0; i < 35; i++) path.push(project(shot.poseAt((Math.max(0, time) * i) / 34).mass))
+  p.line(path, '#07202b99', 3 * u)
+  p.line(path, col, 1.7 * u, [3 * u, 5 * u])
+  for (const leg of b.legs) {
+    const a = leg[2]
+    if (a.y < 0.097) footprint(p, project, offset(a, V(1), 0.047), 0.172, 0.086, col, 1.7)
+  }
+  p.line([pos, project(floor)], col, 1.6 * u, [4 * u, 3 * u])
+  footprint(p, project, floor, 0.066, 0.066, col, 1.4)
+  p.circle(pos[0], pos[1], 6.5 * u, ink, col, 1.85 * u)
+  p.circle(pos[0], pos[1], 2.55 * u, col)
+}
+function echo(p, project, game) {
+  const old = game.compare.round
+  const end = game.phase === 'result' ? old.end : game.time
+  const aqua = '#8ae8ff'
+  if (game.phase === 'edit') {
+    if (!old.shot && !old.serve) return
+    if (old.serve) flightArc(p, project, old.outgoing, 0, old.end, aqua)
+    else {
+      const past = old.shot.poseAt(old.shot.when)
+      const now = game.round.shot.poseAt(game.round.shot.when)
+      if (past.bat.p.distanceTo(now.bat.p) > 0.045) {
+        const [x, y] = project(past.bat.p)
+        p.circle(x, y, 11 * p.u, '#0a1c2955', aqua, 1.75 * p.u)
+        footprint(p, project, past.pelvis, 0.36, 0.33, aqua, 1.6, [4, 6])
+      }
+    }
+  } else if (end >= old.contact && old.outgoing) {
+    flightArc(p, project, old.outgoing, 0, Math.min(old.end, end) - old.contact, aqua)
+    if (end >= old.end && !old.reply)
+      footprint(p, project, old.outgoing.land.p, 0.185, 0.188, aqua, 1.75, [5, 4])
+  }
+}
+function courtTarget(p, project, valid) {
+  const corners = [V(1.98, 0.014, 0), V(6.7, 0.014, 0), V(6.7, 0.014, -2.59), V(1.98, 0.014, -2.59)]
+  const points = corners.map(project)
+  p.g.save()
+  const color = valid ? lime : ice
+  p.line([...points, points[0]], color + 'b9', 1.55 * p.u, [6 * p.u, 7 * p.u])
+  p.g.fillStyle = color + '17'
+  p.g.fill()
+  p.g.restore()
+}
+
+// Court graphics are projected from the simulation. The golden marker is the
+// planned meeting point, not the eventual collision point or a forced hit.
+export function trace(p, project, game, f, pulse, ui) {
+  const r = game.round,
+    { shot, entry, cue, contact, outgoing, serve } = r
+  const u = p.u,
+    t = game.time,
+    phase = game.phase
+  const edit = phase === 'edit',
+    result = phase === 'result',
+    film = phase === 'film'
+  const tuning = ui.tuning
+  const active = ui.drag?.id ?? tuning
+  if (game.overlay && game.compare) echo(p, project, game)
+  if (
+    shot &&
+    ((film && t >= cue && t <= contact + 0.43) ||
+      (edit && (['body', 'feet'].includes(active) || shot.plan.jump)))
+  ) {
+    balance(p, project, shot, f.left, edit ? shot.when : t - cue)
+  }
+  if (!entry.mine && t >= 0 && t < contact && !result) {
+    trail(p, project, entry.feed.flight, t, edit)
+    if (edit || phase === 'rewind' || phase === 'setup' || (phase === 'play' && t < shot.beat)) {
+      const target = shot.expected.p
+      const on = game.report.hit && game.mode !== 'test'
+      flightArc(p, project, entry.feed.flight, t, Math.max(t, shot.beat), sun)
+      if (edit) {
+        const [x, y] = project(target)
+        const ground = target.clone().setY(0)
+        const [gx, gy] = project(ground)
+        p.line(
+          [
+            [x, y + 15 * u],
+            [gx, gy],
+          ],
+          '#ffe38087',
+          1.4 * u,
+          [3 * u, 6 * u]
+        )
+        footprint(p, project, ground, 0.125, 0.125, sun, 1.6)
+        if (active === 'arm' || active === 'reach') extension(p, project, shot, f.left)
+        ghostSwing(p, project, shot)
+        if (on && tuning && outgoing) {
+          const col = game.report.legal ? lime : fire
+          flightArc(p, project, outgoing, 0, outgoing.duration, col)
+          footprint(p, project, outgoing.land.p, 0.22, 0.2, col, 1.7)
+        }
+        if (!on) {
+          const [bx, by] = project(f.left.bat.p)
+          const length = Math.hypot(x - bx, y - by)
+          if (length > 58 * u) {
+            const dx = (x - bx) / length,
+              dy = (y - by) / length
+            const tipX = x - dx * 22 * u,
+              tipY = y - dy * 22 * u
+            p.line(
+              [
+                [bx, by],
+                [tipX, tipY],
+              ],
+              '#fff9f2cf',
+              1.5 * u,
+              [3 * u, 4 * u]
+            )
+            if (game.mode !== 'test') {
+              p.line(
+                [
+                  [tipX - (8 * dx - 5 * dy) * u, tipY - (8 * dy + 5 * dx) * u],
+                  [tipX, tipY],
+                  [tipX - (8 * dx + 5 * dy) * u, tipY - (8 * dy - 5 * dx) * u],
+                ],
+                '#fff9f2ef',
+                1.8 * u
+              )
+            }
+          }
+        }
+        const [ax, ay] = project(f.ball.p)
+        p.circle(ax, ay, (18 + pulse * 3) * u, null, '#fffde59c', 1.15 * u)
+      }
+      pin(p, project, target, on ? lime : sun, pulse)
+    }
+  } else if (outgoing && t >= contact && !result) trail(p, project, outgoing, t - contact, false)
+  if (serve && edit) {
+    courtTarget(p, project, serve.legal)
+    const path = serve.flight,
+      col = serve.legal ? lime : fire
+    flightArc(p, project, path, 0, path.duration, col)
+    footprint(p, project, path.land.p, 0.23, 0.22, col, 2.3)
+    footprint(p, project, path.land.p, 0.1, 0.1, col, 1.3)
+  }
+  if (result || film) {
+    const endT = result ? r.end : t
+    if (!entry.mine && endT > 0)
+      flightArc(p, project, entry.feed.flight, Math.max(0, r.cue - 0.12), Math.min(endT, contact), sun)
+    if (outgoing && endT > contact) {
+      const col = game.report.legal ? lime : fire
+      flightArc(p, project, outgoing, 0, endT - contact, col)
+      if (result || t === r.end) footprint(p, project, outgoing.land.p, 0.19, 0.19, col, 2)
+      if (outgoing.net && endT - contact >= outgoing.net.t) pin(p, project, outgoing.net.p, fire, pulse)
+    }
+    if (result && shot && !shot.hit) {
+      flightArc(p, project, entry.feed.flight, contact, entry.feed.flight.duration, fire)
+      footprint(p, project, entry.feed.flight.land.p, 0.16, 0.14, fire, 1.5)
+    }
+    if (!entry.mine && endT >= contact) {
+      const { p: pos, c } = shot.nearest
+      const shoulder = shot.analysis.shoulder
+      const a = project(shoulder)
+      p.line([a, project(offset(shoulder, up, 1.18))], '#d4faffad', 1.5 * u, [4 * u, 6 * u])
+      if (!shot.hit) p.line([project(pos), project(c.p)], fire, 3 * u)
+      pin(p, project, pos, game.report.legal ? lime : fire, pulse)
+    }
+  }
+  if (game.report.legal && t > contact && t < contact + 0.18 && !result) {
+    const k = (t - contact) / 0.18
+    const [x, y] = project(outgoing.pts[0].p)
+    p.g.save()
+    p.g.globalAlpha = 1 - k
+    p.glow(x, y, (44 + 30 * k) * u, sun, 0.7)
+    for (let j = 0; j < 15; j++) {
+      const a = j * 2.4,
+        k1 = (14 + 62 * k * (0.68 + 0.36 * Math.cos(j * 8))) * u
+      const d = Math.cos(a),
+        v = Math.sin(a)
+      p.line(
+        [
+          [x + d * k1, y + v * k1],
+          [x + d * (k1 + 11 * u), y + v * (k1 + 11 * u)],
+        ],
+        j % 2 ? white : lime,
+        1.9 * u
+      )
+    }
+    p.g.restore()
+  }
+}
+
+function handle(p, id, anchor, choices, label, axis, active, avoid = []) {
+  const u = p.u
+  const w = 83 * u,
+    h = 37 * u
+  const [ax, ay] = anchor
+  const places = choices.map(([x, y]) => [x * u + ax, y * u + ay])
+  const valid = ([x, y]) => {
+    return (
+      x - w / 2 >= 8 &&
+      x + w / 2 <= p.w - 8 &&
+      y > Math.min(91 * u, p.h * 0.17) &&
+      y < p.h - 105 * u &&
+      !avoid.some(([bx, by]) => Math.abs(x - bx) < w * 0.5 + 21 * u && Math.abs(y - by) < h * 0.5 + 21 * u) &&
+      !p.targets.some(
+        (b) => Math.abs(x - b.x) < (w + b.w) * 0.5 + 4 && Math.abs(y - b.y) < (h + b.h) * 0.5 + 4
+      )
+    )
+  }
+  const [x, y] = places.find(valid) ?? places[0]
+  const cx = clamp(x, w * 0.5 + 6, p.w - 6 - w * 0.5)
+  const cy = clamp(y, 66 * u, p.h - 85 * u)
+  const color = active ? lime : white
+  const dx = cx - ax,
+    dy = cy - ay,
+    d = Math.hypot(dx, dy)
+  if (d > 12) {
+    p.line(
+      [
+        [ax + (dx / d) * 9 * u, ay + (dy / d) * 9 * u],
+        [cx, cy],
+      ],
+      '#07192c75',
+      3 * u
+    )
+    p.line(
+      [
+        [ax + (dx / d) * 9 * u, ay + (dy / d) * 9 * u],
+        [cx, cy],
+      ],
+      active ? lime : '#eff9ffcd',
+      1.2 * u
+    )
+  }
+  p.box(
+    cx - w / 2,
+    cy - h / 2,
+    w,
+    h,
+    h / 2,
+    active ? '#12302aee' : '#0a2138e6',
+    active ? color : '#c7f4faa6',
+    1.2 * u
+  )
+  p.icon(axis, cx - 21 * u, cy, 18, active ? lime : ice, 2.2)
+  p.text(label, cx + 10 * u, cy, 15, color, 650, 'center')
+  p.zone(id, cx, cy, w + 8, Math.max(43, h + 5))
+  p.zone(id, ax, ay, Math.max(46, 52 * u), Math.max(46, 52 * u))
+}
+
+export function controls(p, project, game, f, pulse, drag, angle) {
+  if (game.phase !== 'edit') return
+  const u = p.u,
+    b = f.left
+  const shot = game.round.shot
+  const active = drag?.id
+  const arm = project(b.bat.p)
+  const [x, y] = arm
+  const [topX, topY] = project(offset(b.bat.p, b.bat.d, 0.13))
+  const radius = clamp(Math.hypot(topX - x, topY - y) + 6 * u, 17 * u, 34 * u)
+  p.glow(x, y, radius * 1.7, ice, 0.18)
+  p.circle(x, y, radius, null, '#051e2ebb', 3.5 * u)
+  p.circle(x, y, radius, null, active === 'arm' ? lime : white, 1.7 * u)
+  if (!shot) {
+    const held = project(f.ball.p)
+    p.circle(held[0], held[1], 16 * u, null, lime, 1.8 * u)
+    handle(
+      p,
+      'draw',
+      arm,
+      [
+        [-66, 48],
+        [-78, -39],
+        [0, 66],
+      ],
+      '引拍',
+      'drag',
+      active === 'draw',
+      [held]
+    )
+    handle(
+      p,
+      'hold',
+      held,
+      [
+        [57, -39],
+        [82, 0],
+        [0, -62],
+      ],
+      '放球',
+      'ud',
+      active === 'hold',
+      [arm]
+    )
+    return
+  }
+  const feet = b.pelvis.clone().setY(0.017),
+    op = project(shot.expected.p)
+  const body = project(offset(b.pelvis, b.spine, 0.235)),
+    shoes = project(feet)
+  const [fx, fy] = shoes
+  const hint = game.mode !== 'test' && game.report.forecast.text.includes('站位') && !game.report.hit
+  const gait = active === 'feet' || hint
+  const rx = clamp(0.27 + Math.abs(b.legs[0][2].x - b.legs[1][2].x) / 2, 0.38, 0.8)
+  footprint(p, project, feet, rx, 0.4, gait ? lime : ice, gait ? 2.65 : 1.7)
+  const front = project(offset(feet, V(1), rx))
+  const span = Math.max(35 * u, Math.abs(front[0] - fx) + 18 * u)
+  const rear = angle === 2 || (angle === 0 && p.w / p.h < 0.86)
+  for (const d of [-1, 1]) {
+    if (rear) continue
+    const guide = hint && d === Math.sign(shot.expected.p.x - b.bat.p.x)
+    const px = fx + d * (span + (guide ? pulse * 10 : 2) * u)
+    const py = fy + d * clamp((front[1] - fy) * 1.29, -14 * u, 14 * u)
+    p.shadow(true)
+    p.icon(d < 0 ? 'back' : 'forward', px, py, guide ? 25 : 21, guide ? lime : white, 3)
+    p.shadow(false)
+    p.zone(d < 0 ? 'backstep' : 'advance', px, py, 38 * u, 40 * u)
+  }
+  p.zone('feet', fx, fy - 8 * u, span * 1.4, 62 * u)
+  p.zone('body', body[0], body[1], 54 * u, 84 * u)
+  const reach = shot.expected.p.distanceTo(b.bat.p)
+  const bg = active === 'body' ? lime : ice
+  p.circle(body[0], body[1], 8 * u, '#061727a6', bg, 1.8 * u)
+  p.circle(body[0], body[1], 3.5 * u, bg)
+  handle(
+    p,
+    'feet',
+    shoes,
+    [
+      [0, 40],
+      [-88, 18],
+      [85, 30],
+    ],
+    '站位',
+    rear ? 'drag' : 'lr',
+    gait,
+    [body, arm]
+  )
+  handle(
+    p,
+    'body',
+    body,
+    [
+      [-94, 0],
+      [-94, -40],
+      [99, 5],
+      [96, 40],
+    ],
+    '身体',
+    'drag',
+    active === 'body',
+    [op, arm]
+  )
+  handle(
+    p,
+    'arm',
+    arm,
+    [
+      [94, -22],
+      [84, 34],
+      [-90, -30],
+      [-83, 25],
+      [35, 64],
+    ],
+    '球拍',
+    'drag',
+    active === 'arm' || (!gait && reach > 0.19 && game.mode !== 'test'),
+    [op, body, project(f.ball.p)]
+  )
+  if (shot.goal.distanceTo(feet) > 0.2) {
+    footprint(p, project, shot.goal, 0.18, 0.18, '#ffffffa6', 1.5, [3, 5])
+    p.line([project(feet), project(shot.goal)], '#ffffffad', 1.2 * u, [3 * u, 4 * u])
+  }
+}

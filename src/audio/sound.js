@@ -1,0 +1,81 @@
+// Synthesis only. Audio starts after a user gesture, including on iOS Safari.
+export function sound() {
+  let ctx, master, noise
+  let enabled = true
+  function unlock() {
+    if (!enabled || !window.AudioContext) return
+    if (!ctx) {
+      ctx = new AudioContext()
+      master = ctx.createGain()
+      master.gain.value = 0.37
+      master.connect(ctx.destination)
+      noise = ctx.createBuffer(1, ctx.sampleRate * 0.42, ctx.sampleRate)
+      const data = noise.getChannelData(0)
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
+    }
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+  }
+  function tone(hz, end, duration, volume, delay = 0, type = 'sine') {
+    const time = ctx.currentTime + delay
+    const osc = ctx.createOscillator()
+    const gain = ctx.createGain()
+    osc.type = type
+    osc.frequency.setValueAtTime(hz, time)
+    osc.frequency.exponentialRampToValueAtTime(end, time + duration)
+    gain.gain.setValueAtTime(0.001, time)
+    gain.gain.exponentialRampToValueAtTime(volume, time + 0.004)
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + duration)
+    osc.connect(gain).connect(master)
+    osc.start(time)
+    osc.stop(time + duration + 0.02)
+  }
+  function hush(hz, end, duration, volume, rise = 0.01) {
+    const time = ctx.currentTime
+    const src = ctx.createBufferSource(),
+      band = ctx.createBiquadFilter(),
+      gain = ctx.createGain()
+    src.buffer = noise
+    band.type = 'bandpass'
+    band.Q.value = 0.87
+    band.frequency.setValueAtTime(hz, time)
+    band.frequency.exponentialRampToValueAtTime(end, time + duration)
+    gain.gain.setValueAtTime(0.001, time)
+    gain.gain.exponentialRampToValueAtTime(volume, time + rise)
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + duration)
+    src.connect(band).connect(gain).connect(master)
+    src.start()
+    src.stop(time + duration)
+  }
+  function emit(id, data) {
+    if (!ctx || !enabled || ctx.state !== 'running') return
+    if (id === 'hit' || id === 'opponent') {
+      const hard = id === 'hit' ? data.quality * 0.55 + 0.45 : 0.56
+      hush(5600, 700, 0.083, 0.85 * hard, 0.003)
+      tone(257, 122, 0.1, 0.45 * hard)
+      tone(1193, 972, 0.13, hard * 0.29)
+      tone(2400, 2210, 0.08, 0.147 * hard, 0.001)
+      tone(978, 897, 0.25, 0.068 * hard, 0.049)
+    } else if (id === 'plant') {
+      tone(114, 65, 0.08, 0.13)
+      hush(820, 395, 0.095, 0.19)
+    } else if (id === 'swish') hush(430, 2460, 0.26, 0.29, 0.108)
+    else if (id === 'net') hush(1000, 380, 0.24, 0.36)
+    else if (id === 'good' || id === 'lock') {
+      tone(784, 810, 0.15, 0.18)
+      tone(1175, 1185, 0.22, 0.16, 0.061)
+      if (id === 'good') tone(1568, 1570, 0.35, 0.14, 0.137)
+    } else if (id === 'miss') tone(247, 141, 0.24, 0.16)
+    else if (id === 'freeze') tone(713, 890, 0.13, 0.076)
+    else if (id === 'reset') hush(1900, 550, 0.17, 0.13)
+    else if (id === 'start') tone(535, 870, 0.146, 0.15)
+    else if (id === 'tap') tone(618, 520, 0.057, 0.097)
+  }
+  return {
+    unlock,
+    emit,
+    set(value) {
+      enabled = value
+      if (master) master.gain.value = value ? 0.37 : 0
+    },
+  }
+}
