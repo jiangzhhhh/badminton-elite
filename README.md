@@ -1,6 +1,8 @@
 # AERIS 羽境
 
-## 本地新版 · 跟着运动员做实验
+**[进入正手高远球实验室](https://jiangzhhhh.github.io/badminton-elite/?v=3.2.0)**　·　[自由对练](https://jiangzhhhh.github.io/badminton-elite/?mode=rally&v=3.2.0)　·　[正手发球](https://jiangzhhhh.github.io/badminton-elite/?mode=serve&v=3.2.0)　·　[下载离线版](https://jiangzhhhh.github.io/badminton-elite/releases/3.2.0/AERIS-3.2.0.zip)
+
+## 3.2.0 · 跟着运动员做实验
 
 默认打开正手高远球。先看完整示范，或点「直接试试」停在顶肘。点「试一试」选择少倒拍、提前伸肘、减少转体或提早起跳。每次从相同的示范动作出发，来球保持一致。
 
@@ -12,9 +14,7 @@
 
 示范由人工编排的关节曲线驱动。编辑时显示目标姿态，回放按关节速度、加速度和惯性限制推演，球拍未必能准时到位。拍速取碰撞点速度，距离按球场纵向比较。起跳简化为固定起跳速度的竖直跳跃。适合做同一来球下的对照实验，不能据此预测真人表现。
 
-## 已发布的 3.1.0 版
-
-**[进入正手高远球实验室](https://jiangzhhhh.github.io/badminton-elite/?v=3.1.0)**　·　[自由对练](https://jiangzhhhh.github.io/badminton-elite/?mode=rally&v=3.1.0)　·　[正手发球](https://jiangzhhhh.github.io/badminton-elite/?mode=serve&v=3.1.0)　·　[下载离线版](https://jiangzhhhh.github.io/badminton-elite/releases/3.1.0/AERIS-3.1.0.zip)
+## [快照编辑器](https://jiangzhhhh.github.io/badminton-elite/?mode=studio&v=3.2.0)
 
 击球时摆出一样的姿势，提前或推迟顶肘，球还会落在同一个地方吗？在 iPad 上横屏打开训练场，试着改动一帧。
 
