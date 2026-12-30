@@ -1,3 +1,4 @@
+import { studio } from './ui/studio.js'
 import { world } from './arena/world.js'
 import { orbitView, betweenViews } from './arena/camera.js'
 import { Session } from './core/session.js'
@@ -82,142 +83,148 @@ try {
   welcome('请开启硬件加速，用支持 WebGL 2 的浏览器打开。')
   throw error
 }
-let dirty = true,
-  last = 0,
-  lastPaint = 0,
-  recent = 0,
-  held,
-  camera,
-  lastAngle = 0,
-  blend,
-  started = false
-let slowFrames = 0,
-  lowPower = false,
-  highDpi = 1,
-  lowDpi = 1,
-  quality = 1
-function refresh() {
-  dirty = true
-  recent = performance.now()
-}
-function notify(text) {
-  ui.toast = { text, t: performance.now() }
-  refresh()
-}
-const flush = connect(canvas, ui, game, hud, engine.glass, audio, refresh, notify)
-function resize() {
-  const w = canvas.clientWidth,
-    h = canvas.clientHeight
-  if (!w || !h) return
-  const style = getComputedStyle(canvas)
-  const inset = (side) => parseFloat(style.getPropertyValue('--safe-' + side)) || 0
-  ui.insets = { left: inset('left'), right: inset('right'), top: inset('top'), bottom: inset('bottom') }
-  ui.width = w
-  ui.height = h
-  ui.ratio = Math.min(devicePixelRatio || 1, 2.5, Math.sqrt(4050000 / (w * h)))
-  highDpi = Math.min(ui.ratio, Math.sqrt(2500000 / (w * h)))
-  lowDpi = Math.min(highDpi, Math.sqrt(950000 / (w * h)))
-  quality = highDpi
-  if (!started) welcome()
-  else sizeBuffers()
-  engine.resize(w, h, quality)
-  ui.drag = null
-  ui.pending = null
-  held = null
-  blend = null
-  refresh()
-}
-function sizeBuffers() {
-  const { width: w, height: h, ratio } = ui
-  canvas.width = Math.round(w * ratio)
-  canvas.height = Math.round(h * ratio)
-  context.setTransform(ratio, 0, 0, ratio, 0, 0)
-  background.width = canvas.width
-  background.height = canvas.height
-}
-new ResizeObserver(resize).observe(canvas)
-resize()
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden && ['play', 'film'].includes(game.phase)) game.paused = true
-  last = 0
-  refresh()
-})
-engine.renderer.domElement.addEventListener('webglcontextrestored', () => {
-  held = null
-  refresh()
-})
-const moving = () => !game.paused && !game.menu && !['edit', 'result'].includes(game.phase)
-function draw(now) {
-  const { width: w, height: h } = ui
-  const key = game.round
-  const stamp = [game.phase, game.time, ui.angle, ui.orbit, game.overlay].join()
-  const frame = game.frame()
-  if (camera && (ui.angle !== lastAngle || ui.recenter) && !ui.reduced) blend = { from: camera, at: now }
-  lastAngle = ui.angle
-  ui.recenter = false
-  const dpi = lowPower && (moving() || ui.drag?.moved || blend) ? lowDpi : highDpi
-  if (dpi !== quality) {
-    quality = dpi
-    engine.resize(w, h, dpi)
-    held = null
-  }
-  let src = background
-  if (
-    !held ||
-    key !== held.key ||
-    stamp !== held.stamp ||
-    blend ||
-    game.phase === 'rewind' ||
-    game.phase === 'setup'
-  ) {
-    camera = orbitView(game, w / h, ui)
-    if (blend) {
-      const k = smooth(now, blend.at, blend.at + 375)
-      camera = betweenViews(blend.from, camera, k)
-      if (k >= 1 || ui.drag?.moved) blend = null
-    }
-    const size = game.phase === 'edit' ? 1.94 : 1.68
-    const source = engine.draw({ ...frame, camera, size })
-    if (moving() || blend || ui.drag?.moved) {
-      src = source
-      held = null
-    } else {
-      buffer.drawImage(source, 0, 0, canvas.width, canvas.height)
-      held = { key, stamp }
-    }
-  }
-  context.drawImage(src, 0, 0, w, h)
-  hud.draw(game, ui, engine.glass, frame, now)
-  ui.scale = hud.u
-  lastPaint = now
-  dirty = false
-}
-function frame(now) {
-  requestAnimationFrame(frame)
-  if (!engine.panorama.image?.complete || !ui.width || document.hidden) return
-  if (!started) {
-    started = true
-    sizeBuffers()
-  }
-  flush()
-  const elapsed = last ? (now - last) / 1000 : 0
-  last = now
-  const active = moving()
-  if (active && !lowPower) {
-    if (elapsed > 0.036) slowFrames++
-    else slowFrames = Math.max(0, slowFrames - 1)
-    if (slowFrames > 9) lowPower = true
-  }
-  game.step(Math.min(0.067, elapsed))
-  if (active) {
+const mode = new URLSearchParams(location.search).get('mode')
+if (!mode || mode === 'studio') studio(canvas, context, engine, audio)
+else classic()
+
+function classic() {
+  let dirty = true,
+    last = 0,
+    lastPaint = 0,
+    recent = 0,
+    held,
+    camera,
+    lastAngle = 0,
+    blend,
+    started = false
+  let slowFrames = 0,
+    lowPower = false,
+    highDpi = 1,
+    lowDpi = 1,
+    quality = 1
+  function refresh() {
     dirty = true
-    recent = now
+    recent = performance.now()
   }
-  const animate = !ui.reduced && now - recent < 7800 && game.phase === 'edit' && !game.menu
-  if (dirty || blend || ((animate || ui.toast) && now - lastPaint > 32)) draw(now)
-  if (ui.toast && now - ui.toast.t >= 1400) {
-    ui.toast = null
+  function notify(text) {
+    ui.toast = { text, t: performance.now() }
     refresh()
   }
+  const flush = connect(canvas, ui, game, hud, engine.glass, audio, refresh, notify)
+  function resize() {
+    const w = canvas.clientWidth,
+      h = canvas.clientHeight
+    if (!w || !h) return
+    const style = getComputedStyle(canvas)
+    const inset = (side) => parseFloat(style.getPropertyValue('--safe-' + side)) || 0
+    ui.insets = { left: inset('left'), right: inset('right'), top: inset('top'), bottom: inset('bottom') }
+    ui.width = w
+    ui.height = h
+    ui.ratio = Math.min(devicePixelRatio || 1, 2.5, Math.sqrt(4050000 / (w * h)))
+    highDpi = Math.min(ui.ratio, Math.sqrt(2500000 / (w * h)))
+    lowDpi = Math.min(highDpi, Math.sqrt(950000 / (w * h)))
+    quality = highDpi
+    if (!started) welcome()
+    else sizeBuffers()
+    engine.resize(w, h, quality)
+    ui.drag = null
+    ui.pending = null
+    held = null
+    blend = null
+    refresh()
+  }
+  function sizeBuffers() {
+    const { width: w, height: h, ratio } = ui
+    canvas.width = Math.round(w * ratio)
+    canvas.height = Math.round(h * ratio)
+    context.setTransform(ratio, 0, 0, ratio, 0, 0)
+    background.width = canvas.width
+    background.height = canvas.height
+  }
+  new ResizeObserver(resize).observe(canvas)
+  resize()
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && ['play', 'film'].includes(game.phase)) game.paused = true
+    last = 0
+    refresh()
+  })
+  engine.renderer.domElement.addEventListener('webglcontextrestored', () => {
+    held = null
+    refresh()
+  })
+  const moving = () => !game.paused && !game.menu && !['edit', 'result'].includes(game.phase)
+  function draw(now) {
+    const { width: w, height: h } = ui
+    const key = game.round
+    const stamp = [game.phase, game.time, ui.angle, ui.orbit, game.overlay].join()
+    const frame = game.frame()
+    if (camera && (ui.angle !== lastAngle || ui.recenter) && !ui.reduced) blend = { from: camera, at: now }
+    lastAngle = ui.angle
+    ui.recenter = false
+    const dpi = lowPower && (moving() || ui.drag?.moved || blend) ? lowDpi : highDpi
+    if (dpi !== quality) {
+      quality = dpi
+      engine.resize(w, h, dpi)
+      held = null
+    }
+    let src = background
+    if (
+      !held ||
+      key !== held.key ||
+      stamp !== held.stamp ||
+      blend ||
+      game.phase === 'rewind' ||
+      game.phase === 'setup'
+    ) {
+      camera = orbitView(game, w / h, ui)
+      if (blend) {
+        const k = smooth(now, blend.at, blend.at + 375)
+        camera = betweenViews(blend.from, camera, k)
+        if (k >= 1 || ui.drag?.moved) blend = null
+      }
+      const size = game.phase === 'edit' ? 1.94 : 1.68
+      const source = engine.draw({ ...frame, camera, size })
+      if (moving() || blend || ui.drag?.moved) {
+        src = source
+        held = null
+      } else {
+        buffer.drawImage(source, 0, 0, canvas.width, canvas.height)
+        held = { key, stamp }
+      }
+    }
+    context.drawImage(src, 0, 0, w, h)
+    hud.draw(game, ui, engine.glass, frame, now)
+    ui.scale = hud.u
+    lastPaint = now
+    dirty = false
+  }
+  function frame(now) {
+    requestAnimationFrame(frame)
+    if (!engine.panorama.image?.complete || !ui.width || document.hidden) return
+    if (!started) {
+      started = true
+      sizeBuffers()
+    }
+    flush()
+    const elapsed = last ? (now - last) / 1000 : 0
+    last = now
+    const active = moving()
+    if (active && !lowPower) {
+      if (elapsed > 0.036) slowFrames++
+      else slowFrames = Math.max(0, slowFrames - 1)
+      if (slowFrames > 9) lowPower = true
+    }
+    game.step(Math.min(0.067, elapsed))
+    if (active) {
+      dirty = true
+      recent = now
+    }
+    const animate = !ui.reduced && now - recent < 7800 && game.phase === 'edit' && !game.menu
+    if (dirty || blend || ((animate || ui.toast) && now - lastPaint > 32)) draw(now)
+    if (ui.toast && now - ui.toast.t >= 1400) {
+      ui.toast = null
+      refresh()
+    }
+  }
+  requestAnimationFrame(frame)
 }
-requestAnimationFrame(frame)

@@ -12,8 +12,9 @@ function modes(p, game) {
   p.text('选择训练', x + 25 * u, y + 36 * u, 23, white, 700)
   p.icon('close', x + width - 30 * u, y + 34 * u, 22, white)
   p.zone('close', x + width - 30 * u, y + 34 * u, 48 * u, 48 * u)
-  const slot = (height - 87 * u) / MODES.length
-  MODES.forEach(({ id, name, description }, i) => {
+  const modes = [...MODES, { id: 'studio', name: '动作实验室', description: '正手高远球 · 编排关键帧' }]
+  const slot = (height - 87 * u) / modes.length
+  modes.forEach(({ id, name, description }, i) => {
     const cy = y + 67 * u + slot * (i + 0.5)
     const is = game.mode === id
     p.box(
@@ -27,7 +28,7 @@ function modes(p, game) {
       u
     )
     const ax = x + 39 * u
-    p.icon(['feather', 'rise', 'ud', 'lr', 'jump', 'aim', 'clock'][i], ax, cy, 22, is ? lime : ice)
+    p.icon(['feather', 'rise', 'ud', 'lr', 'jump', 'aim', 'clock', 'drag'][i], ax, cy, 22, is ? lime : ice)
     const detail = slot > 52 * u
     p.text(name, ax + 25 * u, cy - (detail ? 11 : 0) * u, 17, is ? lime : white, 700)
     if (detail) p.text(description, ax + 25 * u, cy + 11 * u, 13, muted, 450)

@@ -138,8 +138,7 @@ function closest(a, b, prev, next) {
   }
   return best
 }
-export function playShot(feed, plan) {
-  const motion = moving(feed, plan)
+export function playShot(feed, plan, motion = moving(feed, plan)) {
   const { poseAt } = motion
   const end = feed.flight.duration - feed.pause
   let prev = poseAt(0).bat,

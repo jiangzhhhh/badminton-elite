@@ -310,7 +310,7 @@ class Touch:
 
 def main():
     cli=argparse.ArgumentParser()
-    cli.add_argument('--url',default='http://127.0.0.1:3000/')
+    cli.add_argument('--url',default='http://127.0.0.1:3000/?mode=rally')
     cli.add_argument('--size',default='1194x834')
     cli.add_argument('--scale',type=float,default=1)
     cli.add_argument('--out',type=Path)

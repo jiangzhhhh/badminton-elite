@@ -1,14 +1,31 @@
 # AERIS 羽境
 
-同一颗球，先后撤再跳，和原地早跳，会有什么区别？在这座海边球馆里，可以把来球停住，改变站位、躯干和挥拍，再把两次尝试叠在一起看。
+**[进入正手高远球实验室](https://jiangzhhhh.github.io/badminton-elite/?v=3.0.0)**　·　[自由对练](https://jiangzhhhh.github.io/badminton-elite/?mode=rally&v=3.0.0)　·　[正手发球](https://jiangzhhhh.github.io/badminton-elite/?mode=serve&v=3.0.0)　·　[下载离线版](https://jiangzhhhh.github.io/badminton-elite/releases/3.0.0/AERIS-3.0.0.zip)
 
-**[进入训练场](https://jiangzhhhh.github.io/badminton-elite/?v=2.1.0)**　·　[直接练正手发球](https://jiangzhhhh.github.io/badminton-elite/?mode=serve&v=2.1.0)　·　[看 16 秒触屏演示](https://jiangzhhhh.github.io/badminton-elite/releases/2.1.0/AERIS-follow.mp4)　·　[下载离线版](https://jiangzhhhh.github.io/badminton-elite/releases/2.1.0/AERIS-2.1.0.zip)
+击球时摆出一样的姿势，提前或推迟顶肘，球还会落在同一个地方吗？在 iPad 上横屏打开训练场，试着改动一帧。
 
-[2.1.0](https://github.com/jiangzhhhh/badminton-elite/releases/tag/v2.1.0) 的悬浮手柄会跟随拍头、身体、脚步和预计球位。试着放低拍头再上步，看看球与球拍会在哪里相遇。
+![正手高远球实验室，金色球路和下方的关键帧时间轴](media/studio.jpg)
+
+## 第一次编排动作
+
+1. 来球暂停后，先按「播放」看一次参考动作。点「触球」定格，或在挥空后点「最近点」检查偏差。
+2. 点「继续编辑」，打开「上次对照」。把时间轴上的「顶肘」菱形稍微往右拖，保留击球帧。再播放一次，比较拍速、轨迹和落点。
+3. 点「复原」，沿金色球路直接拖球，观察高度和准备时间一起变化。球和拍头重合时，拖黄圈改变球位，拖白线末端的「拍头」改变球拍。击球帧是期望时间，球拍可能提前或延后碰到球，也可能挥空。
+4. 点「架拍」或拖动时间轴，再拖手肘、手腕、肩膀和骨盆。两脚的位置决定整段动作的固定站姿。手腕和拍头的拖动可连带调整上臂，单独编辑关节时可选对应的动作轨道。
+5. 点「全身」选择局部轨道。拖菱形改变关键帧时间，拖闪电改变两帧间的加速节奏。在空白时刻按加号插帧，选中内部帧后按减号删除。起点、击球锚点和终点固定。点击局部帧左侧的「局部帧」回到总览。
+6. 双指缩放场景或时间轴，单指拖空白区域旋转镜头。上方左右箭头撤销与重做。切换训练模式或刷新页面会清空本次编排。
+
+### 模型边界
+
+实验室使用一颗固定来球。目标轨迹用分段三次插值生成。模拟以 240 Hz 跟踪关节目标，限制角度、速度和驱动加速度，近端运动会带动远端节段。闪电改变期望运动的时间分布。惯性耦合采用简化估计，未求解完整肌肉力矩、地面反力或人体碰撞。两脚保持着地，暂不编排跨步和跳跃。击球复用对练中的拍面扫掠检测与飞行计算，适合对比动作变化，不能用于测量个人发力。
+
+## 自由对练和发球
+
+从左上角菜单切换至「自由对练」，可继续使用 2.1 版的站位、出手时机、起跳和发球控制。
 
 ![接发准备时，短线将悬浮按钮连到拍头、预计球位、身体和脚下](media/touch.jpg)
 
-## 第一次上场
+### 第一次对练
 
 建议用 iPad 横屏或电脑浏览器。打开后对手会先发球，来球会自动停下。此时左边是你，画面显示你计划挥拍时的姿势。
 
@@ -85,7 +102,8 @@ npm run dev
 
 ```sh
 python3 -m pip install playwright
-python3 -m playwright install chromium
+# 如果系统未安装 Chromium，请运行 python3 -m playwright install chromium
+python3 qa/studio.py
 python3 qa/touch.py --size 1194x834 --suite all
 python3 qa/touch.py --size 1024x768 --suite practice
 python3 qa/touch.py --size 844x390 --suite basic
