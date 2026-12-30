@@ -640,7 +640,7 @@ export function studio(canvas, ctx, engine, audio) {
         plan = copy(d.before.plan)
         adjust(plan, t, track, project, dx, dy)
       }
-    } else if (d.id === 'orbit' && d.moved) yaw = clamp(d.yaw - (dx / w) * 2.8, -0.22, 1.46)
+    } else if (d.id === 'orbit' && d.moved) yaw = clamp(d.yaw + (dx / w) * 2.8, -0.22, 1.46)
     invalidate()
   }
   const distance = () => {

@@ -46,6 +46,17 @@ with sync_playwright() as pw:
             act(lambda:cdp.send('Input.dispatchTouchEvent',dict(type='touch'+kind,touchPoints=points)))
 
     wait('沿球路拖动')
+    # The near-side cork should move right with the finger and back on reversal.
+    def cork_x():
+        return page.evaluate("drawing.rings.find(a=>a[3]==='#ffdb65' && a[2]>18)[0]")
+
+    start_x=cork_x()
+    drag(870,480,95,0)
+    assert cork_x()>start_x+2
+    drag(965,480,-95,0)
+    assert abs(cork_x()-start_x)<1
+    print('touch orbit verified',flush=True)
+
     def gaps():
         return page.evaluate("drawing.circles.filter(a=>a[1]>685 && a[2]>16 && a[2]<17).map(a=>a.slice(0,2))")
 
