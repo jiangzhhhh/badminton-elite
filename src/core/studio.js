@@ -100,6 +100,15 @@ export function initial() {
   for (const k in rows) rows[k] = rows[k].map(([t, ...v]) => ({ t, v, peak: 0.5 }))
   return {
     rows,
+    cards: [
+      [START, '准备'],
+      [-0.76, '架拍'],
+      [-0.48, '转身'],
+      [-0.32, '蹬转'],
+      [-0.135, '顶肘'],
+      [0, '击球'],
+      [END, '随挥'],
+    ].map(([t, label]) => ({ t, label })),
     beat: 0,
     feet: [
       [0.19, -0.19],
@@ -110,6 +119,9 @@ export function initial() {
 // Monotonic Hermite interpolation preserves velocity at passing keys. Warp
 // time inside each interval with unit endpoint slopes to shift peak effort.
 export function values(row, t) {
+  // A new in-between samples the existing spline until edited. Splitting a
+  // Hermite segment immediately would recompute the adjacent tangents.
+  if (row.some((f) => f.sampled)) row = row.filter((f) => !f.sampled)
   let i = row.findIndex((a) => a.t >= t)
   if (i < 1) return (i < 0 ? row.at(-1) : row[0]).v.slice()
   let a = row[i - 1],
@@ -174,20 +186,23 @@ export const intended = (plan, t) => skeleton(plan, target(plan.rows, t))
 // Integrate finite-bandwidth joint drives at 240 Hz. Coordinates are relative:
 // a rotating parent carries its children, whose inertia opposes acceleration.
 // Distal extension increases the effective inertia of the proximal drives.
-export const real = (plan, t) => plan.beat + t * (t < 0 ? 1 - plan.beat / START : 1)
-export const local = (plan, t) => (t - plan.beat) / (t < plan.beat ? 1 - plan.beat / START : 1)
+export const real = (plan, t) => (t < START ? t : plan.beat + t * (t < 0 ? 1 - plan.beat / START : 1))
+export const local = (plan, t) =>
+  t < START ? t : (t - plan.beat) / (t < plan.beat ? 1 - plan.beat / START : 1)
 export function simulate(source) {
   const plan = structuredClone(source)
-  const pause = origin + START,
-    duration = Math.max(flight.duration - pause, real(plan, END) - START)
-  const q = target(plan.rows, START),
+  const start = real(plan, plan.cards[0].t),
+    finish = real(plan, plan.cards.at(-1).t)
+  const pause = origin + start,
+    duration = Math.max(flight.duration - pause, finish - start)
+  const q = target(plan.rows, plan.cards[0].t),
     vel = structuredClone(q)
   for (const k in vel) vel[k].fill(0)
   const frames = [structuredClone(q)],
     speeds = [0]
   let prev = skeleton(plan, q).bat.p
   for (let i = 1; i <= Math.ceil(duration / DT); i++) {
-    const t = START + i * DT,
+    const t = start + i * DT,
       goal = target(plan.rows, local(plan, t)),
       before = target(plan.rows, local(plan, t - DT))
     const acc = {}
@@ -223,9 +238,9 @@ export function simulate(source) {
     return skeleton(plan, q)
   }
   const shot = playShot({ ...entry.feed, pause }, plan, { poseAt, duration })
-  const contact = shot.nearest.t + START
+  const contact = shot.nearest.t + start
   const end = shot.hit ? contact + shot.hit.outgoing.duration : flight.duration - origin
-  return { ...shot, contact, end, speeds, at: (t) => poseAt(t - START) }
+  return { ...shot, contact, start, end: Math.max(finish, end), speeds, at: (t) => poseAt(t - start) }
 }
 
 // Closest point on the projected flight, including between sample points.
@@ -244,8 +259,14 @@ export function along(path, x, y) {
   return best
 }
 export function keyAt(row, t) {
-  const existing = row.find((f) => Math.abs(f.t - t) < 0.012)
-  if (existing) return existing
+  const existing = row.find((f) => Math.abs(f.t - t) < 1e-8) ?? row.find((f) => Math.abs(f.t - t) < 0.012)
+  if (existing) {
+    if (existing.sampled) {
+      existing.v = values(row, existing.t)
+      delete existing.sampled
+    }
+    return existing
+  }
   const key = { t, v: values(row, t), peak: 0.5 }
   row.push(key)
   row.sort((a, b) => a.t - b.t)

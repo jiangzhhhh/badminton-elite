@@ -1,10 +1,10 @@
+import { strip } from './poses.js'
+import { insertPose, movePose, removePose } from '../core/poses.js'
 import { Paint, white, ice, ink, muted, fire, lime } from './paint.js'
 import { V, clamp, lerp, smooth } from '../core/math.js'
 import { sample } from '../core/flight.js'
 import { betweenViews } from '../arena/camera.js'
 import {
-  START,
-  END,
   initial,
   simulate,
   intended,
@@ -14,8 +14,8 @@ import {
   ballAt,
   limits,
   tracks,
-  anchor,
   keyAt,
+  anchor,
   adjust,
   along,
   real,
@@ -40,18 +40,11 @@ const names = {
 const group = (id) => ({ lean: 'base', left: 'base', right: 'base', face: 'bat' })[id] || id
 const ms = (t) => (t > 0.0005 ? '+' : '') + Math.round(t * 1000) + ' ms'
 const copy = (value) => structuredClone(value)
-const stages = [
-  ['准备', 'base', 0],
-  ['架拍', 'elbow', 1],
-  ['转身', 'body', 1],
-  ['蹬转', 'hip', 2],
-  ['顶肘', 'elbow', 3],
-  ['击球', 'bat', 4],
-  ['随挥', 'body', 5],
-]
 const title = '正手高远球'
 
 export function studio(canvas, ctx, engine, audio) {
+  const reel = strip(engine.renderer)
+  let layout
   const p = new Paint(ctx),
     { project } = engine.glass
   let plan = initial(),
@@ -73,8 +66,10 @@ export function studio(canvas, ctx, engine, audio) {
     bottom,
     yaw = 0.48,
     zoom = 0.78,
-    scale = 1,
-    center = (START + END) / 2
+    localOnly = false
+  const first = () => plan.cards[0].t
+  const last = () => plan.cards.at(-1).t
+  const bounded = (t) => clamp(t, first(), last())
   let path = [],
     drag,
     prior = 0,
@@ -102,6 +97,7 @@ export function studio(canvas, ctx, engine, audio) {
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
     engine.resize(w, h, Math.min(ratio, Math.sqrt(1950000 / (w * h))))
     stamp = ''
+    reel.reveal()
     invalidate()
   }
   new ResizeObserver(resize).observe(canvas)
@@ -110,20 +106,6 @@ export function studio(canvas, ctx, engine, audio) {
   const editing = () => phase === 'edit'
   const dock = () => bottom - (h < 510 ? 111 : 139) * u
   const projectBall = (s) => project(ballAt(s).p)
-  const bounds = () => {
-    const span = (END - START) / scale
-    center = clamp(center, START + span / 2, END - span / 2)
-    const a = center - span / 2
-    const left = w < 570 ? 66 : 129 * u,
-      right = w - (w < 570 ? 24 : 43 * u)
-    return {
-      x: (s) => left + ((s - a) / span) * (right - left),
-      to: (x) => clamp(a + ((x - left) * span) / (right - left), START, END),
-      left,
-      right,
-      span,
-    }
-  }
   function camera() {
     const distance = 5.35,
       focus = ((distance * (dock() / h - 0.145)) / 2.96) * zoom
@@ -148,7 +130,7 @@ export function studio(canvas, ctx, engine, audio) {
     const left = edit ? intended(plan, t) : sim.at(s)
     const outgoing = sim.hit?.outgoing
     const ball =
-      now < 0
+      !edit && now < 0
         ? { p: entry.source.corkAt(now), v: V(0, -1) }
         : !edit && phase !== 'feed' && outgoing && s >= sim.contact
           ? sample(outgoing, s - sim.contact)
@@ -188,7 +170,7 @@ export function studio(canvas, ctx, engine, audio) {
       return [...projectBall(s).slice(0, 2), s]
     })
     const [x, y] = projectBall(plan.beat)
-    const active = drag?.id === 'curve'
+    const active = drag?.id === 'curve' || drag?.id === 'curveGrip'
     ctx.save()
     ctx.beginPath()
     ctx.rect(0, top + 46 * u, w, dock() - top - 46 * u)
@@ -198,9 +180,9 @@ export function studio(canvas, ctx, engine, audio) {
     for (let i = 8; i < path.length; i += 14) p.circle(...path[i].slice(0, 2), 3.6 * u, gold)
     p.glow(x, y, 45 * u, gold, 0.38)
     p.circle(x, y, 19 * u, '#ffda651a', gold, 2.4 * u)
-    if (track && !active) {
+    if (localOnly && track && !active) {
       const pts = Array.from({ length: 65 }, (_, i) =>
-        project(anchor(intended(plan, lerp(START, END, i / 64)), track))
+        project(anchor(intended(plan, lerp(first(), last(), i / 64)), track))
       )
       p.line(pts, '#11233199', 4 * u)
       p.line(pts, ice, 1.7 * u)
@@ -334,10 +316,10 @@ export function studio(canvas, ctx, engine, audio) {
       }
       if (phase === 'done') p.circle(...project(out.land.p).slice(0, 2), 12 * u, '#dbff5333', lime, 2 * u)
     }
-    const n = clamp(Math.floor((s - START) * 240), 0, sim.speeds.length - 1)
+    const n = clamp(Math.floor((s - sim.start) * 240), 0, sim.speeds.length - 1)
     if (s < 0.55)
       for (let j = Math.max(1, n - 62); j <= n; j += 2) {
-        const line = [j - 1, j + 1].map((i) => project(sim.at(START + i / 240).bat.p))
+        const line = [j - 1, j + 1].map((i) => project(sim.at(sim.start + i / 240).bat.p))
         p.line(line, sim.speeds[j] > 10 ? gold : ice, 2.5 * u)
       }
   }
@@ -365,7 +347,7 @@ export function studio(canvas, ctx, engine, audio) {
       else if (w > 530 * u) btn('reset', '', 'retry')
       btn('redo', '', 'forward')
       btn('undo', '', 'back')
-      if (!compact) {
+      if (!compact && (drag?.id === 'curve' || drag?.id === 'curveGrip')) {
         const x = w - 28 * u,
           Y = top + 106 * u
         p.box(x - 163 * u, Y - 21 * u, 176 * u, 72 * u, 15 * u, '#051c2ac9', '#ffffff33')
@@ -373,7 +355,7 @@ export function studio(canvas, ctx, engine, audio) {
         p.text('击球高度', x - 82 * u, Y, 14, muted, 500, 'right')
         p.text(ballAt(plan.beat).p.y.toFixed(2) + ' m', x, Y, 19, gold, 750, 'right')
         p.text('准备时间', x - 82 * u, Y + 30 * u, 14, muted, 500, 'right')
-        p.text((plan.beat - START).toFixed(2) + ' s', x, Y + 30 * u, 19, white, 750, 'right')
+        p.text((plan.beat - real(plan, first())).toFixed(2) + ' s', x, Y + 30 * u, 19, white, 750, 'right')
         p.shadow(false)
       }
     } else {
@@ -412,215 +394,48 @@ export function studio(canvas, ctx, engine, audio) {
       p.text(b, x + 211 * u, y + (60 + i * 29) * u, 16, white, 700, 'right')
     })
   }
-  function overview() {
-    return stages
-      .map(([label, k, i]) => ({ label, k, key: plan.rows[k].find((f) => f.stage === label) }))
-      .filter((a) => a.key)
-  }
-  function labelStages() {
-    for (const [label, k, i] of stages) plan.rows[k][i].stage = label
-  }
-  labelStages()
   function timeline() {
-    const compact = w < 690 * u,
-      small = h < 510
-    const y = dock(),
-      cy = y + (small ? 27 : 34) * u,
-      bar = y + (small ? 74 : 94) * u
-    const { x, left, right } = bounds()
-    p.box(0, y, w, h - y, 0, '#071925f7')
-    p.line(
-      [
-        [0, y],
-        [w, y],
-      ],
-      '#98dada60',
-      1
-    )
-    const z = editing() ? t : clamp(local(plan, time), START, END)
-    p.button(
-      'track',
-      compact ? 55 * u : 70 * u,
-      cy,
-      compact ? 96 : 114,
-      track ? tracks[track] : '全身',
-      'down',
-      track ? 'on' : 'plain',
-      41
-    )
-    p.text(ms(real(plan, z) - plan.beat), (compact ? 114 : 148) * u, cy, 17, ice, 700)
-    if (track && editing() && w > 490 * u) {
-      p.button('add', (compact ? 217 : 245) * u, cy, 41, '', 'plus', 'plain', 40)
-      p.button('remove', (compact ? 267 : 294) * u, cy, 41, '', 'minus', 'plain', 40)
-      if (!compact && w > 880 * u) p.text('拖动节点调时间 · 拖闪电调发力', 334 * u, cy, 14, muted, 500)
-    } else if (editing() && w > 870 * u) {
-      p.text('拖动关节摆姿态  ·  选择下方动作帧', w * 0.48, cy, 14, muted, 500, 'center')
-    }
-    if (!editing() && w > 715 * u) {
-      p.button('contact', w * 0.445, cy, 104, sim.hit ? '触球' : '最近点', 'aim', 'plain', 40)
-    }
-    if (!editing() && w > 950 * u) {
-      const n = clamp(Math.round((time - START) * 240), 0, sim.speeds.length - 1)
-      p.text(
-        '拍头  ' + (phase === 'done' && sim.hit ? sim.hit.speed : sim.speeds[n]).toFixed(1) + ' m/s',
-        w * 0.59,
-        cy,
-        16,
-        ice,
-        600,
-        'center'
-      )
-    }
-    const playLabel =
-      phase === 'play' ? '暂停' : phase === 'pause' ? '继续' : phase === 'done' ? '重播' : '播放'
-    p.button('play', w - 72 * u, cy, 116, playLabel, phase === 'play' ? 'pause' : 'play', 'main', 46)
-    if (w > 605 * u) p.button('rate', w - 180 * u, cy, 78, rate + '×', '', 'plain', 40)
-    if (!compact && w > 850 * u)
-      p.button('zoom', w - 263 * u, cy, 67, scale === 1 ? '2×' : '1×', 'clock', 'plain', 40)
-    p.zone('scrub', w / 2, bar + 3 * u, w, 54 * u)
-    const clipX = left - 12 * u
-    if (w >= 570) {
-      p.text(track ? '局部帧' : '动作帧', 24 * u, bar, 15, white, 650)
-      if (track) p.zone('all', 51 * u, bar, 96 * u, 55 * u)
-    }
-    ctx.save()
-    ctx.beginPath()
-    ctx.rect(clipX - 13 * u, bar - 34 * u, w - clipX + 13 * u, 80 * u)
-    ctx.clip()
-    for (let i = -105; i <= 36; i++) {
-      if (i % 2) continue
-      const X = x(i / 100)
-      p.line(
-        [
-          [X, bar - 14 * u],
-          [X, bar - (i % 10 ? 17 : 21) * u],
-        ],
-        '#94bfd077',
-        1
-      )
-    }
-    p.line(
-      [
-        [left, bar],
-        [right, bar],
-      ],
-      '#445c6d',
-      3 * u
-    )
-    p.line(
-      [
-        [left, bar],
-        [clamp(x(z), left, right), bar],
-      ],
-      ice,
-      2.5 * u
-    )
-    if (!editing()) {
-      const peak = Math.max(...sim.speeds, 1)
-      for (const [run, color] of [
-        [compare && lastRun, blue],
-        [sim, lime],
-      ]) {
-        if (!run) continue
-        const pts = run.speeds
-          .slice(0, Math.ceil((real(plan, END) - START) * 240) + 1)
-          .map((v, i) => [x(local(plan, START + i / 240)), bar + 11 * u - (34 * u * v) / peak])
-        p.line(pts, color, 1.8 * u)
-      }
-    }
-    const items = track
-      ? plan.rows[track].map((key) => ({ key, k: track }))
-      : overview().sort((a, b) => a.key.t - b.key.t)
-    let lastLabel = -100
-    items.forEach(({ key, k, label }, i) => {
-      const X = x(key.t),
-        active = Math.abs(key.t - z) < 0.009
-      if (track && i > 0 && editing()) {
-        const a = x(items[i - 1].key.t),
-          width = X - a
-        if (width > 60 * u) {
-          const px = a + width * key.peak
-          p.box(a + 7 * u, bar - 5 * u, width - 14 * u, 10 * u, 5 * u, '#286259')
-          p.circle(px, bar, 12 * u, '#20352a', gold, 1 * u)
-          ctx.save()
-          ctx.translate(px, bar)
-          ctx.scale(u, u)
-          ctx.fillStyle = gold
-          ctx.fill(new Path2D('M2 -9L-6 1H-1L-3 9L6 -2H1Z'))
-          ctx.restore()
-          if (px >= left && px <= right) p.zone('peak', px, bar, 32 * u, 41 * u, { k, i })
-        }
-      }
-      if (X < left - 1 || X > right + 1) return
-      const color = active ? lime : key.t === 0 ? gold : white
-      ctx.save()
-      ctx.translate(X, bar)
-      ctx.rotate(Math.PI / 4)
-      const r = (active ? 8 : 6) * u
-      p.box(-r, -r, r * 2, r * 2, 2 * u, active ? lime : ink, color, 2 * u)
-      ctx.restore()
-      if (active || (X - lastLabel > 48 * u && Math.abs(X - x(z)) > 44 * u)) {
-        p.text(
-          label || ms(real(plan, key.t) - plan.beat),
-          X,
-          bar + 23 * u,
-          track ? 11 : 14,
-          color,
-          600,
-          'center'
-        )
-        lastLabel = X
-      }
-      if (editing())
-        p.zone('key', X, bar + 5 * u, Math.max(30, 38 * u), 50 * u, { k, i: plan.rows[k].indexOf(key) })
+    layout = reel.paint(p, {
+      plan,
+      t: editing() ? t : bounded(local(plan, time)),
+      track,
+      localOnly,
+      editing: editing(),
+      dock: dock(),
+      bottom,
+      drag,
+      phase,
+      rate,
+      hit: sim.hit,
     })
-    const cursor = x(z)
-    p.line(
-      [
-        [cursor, bar - 24 * u],
-        [cursor, bar + 11 * u],
-      ],
-      lime,
-      2 * u
-    )
-    p.circle(cursor, bar - 24 * u, 4 * u, lime)
-    ctx.restore()
   }
   function popup() {
     p.targets = []
     p.box(0, 0, w, h, 0, '#00111a88')
     p.zone('close', w / 2, h / 2, w, h)
     const rows =
-      menu === 'track'
-        ? [['', '全身'], ...Object.entries(tracks)]
-        : menu === 'mode'
-          ? [
-              ['studio', '动作实验室 · 正手高远球'],
-              ['rally', '自由对练'],
-              ['serve', '正手发球'],
-            ]
-          : [
-              '沿金色虚线拖球，选择击球点。',
-              '点时间轴上的菱形，拖动关节摆姿态。',
-              '点「全身」选择部位，左右拖帧调时间。',
-              '点 ＋ 添加帧，选中后点 − 删除。',
-              '拖动闪电，改变这段动作的加速节奏。',
-              '双指缩放场景或时间轴，拖空白转视角。',
-              '播放后点「继续编辑」，可与上次对照。',
-            ]
+      menu === 'mode'
+        ? [
+            ['studio', '动作实验室 · 正手高远球'],
+            ['rally', '自由对练'],
+            ['serve', '正手发球'],
+          ]
+        : [
+            '沿金色虚线拖球，选择击球点。',
+            '点小人切换动作，拖关节改变姿势。',
+            '点两个小人之间的 ＋，加一个过渡动作。',
+            '最左、最右的 ＋ 能加起势和收拍。',
+            '左右拖选中的小人，调早或调晚。',
+            '选中关节后，点节奏按钮可拖闪电调发力。',
+            '播放后点「继续编辑」，可与上次对照。',
+          ]
     const step = Math.min(51 * u, (h - 88 * u) / rows.length)
     const W = Math.min(w - 22, menu === 'help' ? 450 * u : 320 * u),
       H = rows.length * step + 65 * u,
       X = (w - W) / 2,
       Y = (h - H) / 2
     p.box(X, Y, W, H, 20 * u, '#0b2233fa', '#719098')
-    p.text(
-      menu === 'track' ? '动作轨道' : menu === 'mode' ? '选择训练' : '动作实验室',
-      X + 23 * u,
-      Y + 30 * u,
-      19,
-      lime
-    )
+    p.text(menu === 'mode' ? '选择训练' : '动作实验室', X + 23 * u, Y + 30 * u, 19, lime)
     p.icon('close', X + W - 29 * u, Y + 30 * u, 20, white)
     rows.forEach((row, i) => {
       const cy = Y + 54 * u + step * (i + 0.5)
@@ -633,7 +448,7 @@ export function studio(canvas, ctx, engine, audio) {
     })
   }
   function snapshot() {
-    return { plan: copy(plan), t, track }
+    return { plan: copy(plan), t, track, localOnly, scroll: reel.offset() }
   }
   function remember(state) {
     if (JSON.stringify(state.plan) === JSON.stringify(plan)) return
@@ -649,6 +464,8 @@ export function studio(canvas, ctx, engine, audio) {
     plan = state.plan
     t = state.t
     track = state.track
+    localOnly = state.localOnly
+    reel.restore(state.scroll)
     sim = simulate(plan)
   }
   function edit() {
@@ -656,15 +473,16 @@ export function studio(canvas, ctx, engine, audio) {
     phase = 'edit'
     time = t = 0
     track = ''
-    center = (START + END) / 2
-    scale = 1
+    localOnly = false
+    reel.reveal()
     stamp = ''
   }
   function play() {
     if (phase === 'play') phase = 'pause'
     else {
       if (phase !== 'pause') {
-        time = START
+        time = sim.start
+        localOnly = false
         audio.emit('start')
       }
       phase = 'play'
@@ -672,17 +490,17 @@ export function studio(canvas, ctx, engine, audio) {
   }
   function tap(d) {
     const id = d.id
-    if (id === 'mode' || id === 'help' || id === 'track') {
+    if (id === 'mode' || id === 'help') {
       if (phase === 'play') phase = 'pause'
       menu = id
     } else if (id === 'close') menu = ''
     else if (id === 'option') {
-      if (menu === 'track') {
-        track = d.value
-      } else if (d.value !== 'studio') location.search = '?mode=' + d.value
+      if (d.value !== 'studio') location.search = '?mode=' + d.value
       menu = ''
-    } else if (id === 'all') track = ''
-    else if (id === 'compare') compare = !compare
+    } else if (id === 'detail') {
+      localOnly = !localOnly
+      reel.reveal()
+    } else if (id === 'compare') compare = !compare
     else if (id === 'sound') {
       sound = !sound
       audio.set(sound)
@@ -691,33 +509,45 @@ export function studio(canvas, ctx, engine, audio) {
       zoom = 0.78
     } else if (id === 'reset') {
       plan = initial()
-      labelStages()
       edit()
       zoom = 0.78
       yaw = 0.48
     } else if (id === 'undo') history(undo, redo)
     else if (id === 'redo') history(redo, undo)
     else if (id === 'edit' && phase === 'pause') {
-      const pos = clamp(local(plan, time), START, END)
+      const pos = bounded(local(plan, time))
       edit()
       t = Math.abs(pos) < 0.012 ? 0 : pos
     } else if (id === 'skip' || id === 'edit') edit()
     else if (id === 'contact') {
       phase = 'pause'
       time = sim.contact
-      center = clamp(local(plan, time), START, END)
+      reel.reveal()
     } else if (id === 'play') play()
     else if (id === 'rate') rate = rate === 0.65 ? 1 : rate === 1 ? 0.25 : 0.65
-    else if (id === 'zoom') {
-      scale = scale === 1 ? 2 : 1
-      center = t
-    } else if (id === 'add') t = keyAt(plan.rows[track], t).t
-    else if (id === 'remove') {
-      const row = plan.rows[track],
-        i = row.findIndex((f) => Math.abs(t - f.t) < 0.012)
-      if (i > 0 && i < row.length - 1 && row[i].t !== 0) row.splice(i, 1)
-    } else if (id === 'orbit') track = ''
-    else if (id === 'node') t = d.at
+    else if (id === 'insert') {
+      const at = insertPose(plan, d.index)
+      if (at != null) {
+        t = at
+        track = ''
+        localOnly = false
+        reel.reveal()
+        audio.emit('tap')
+      }
+    } else if (id === 'remove') {
+      const i = plan.cards.reduce((a, c, j) => (Math.abs(c.t - t) < Math.abs(plan.cards[a].t - t) ? j : a), 0)
+      t = removePose(plan, i) ?? t
+      track = ''
+      localOnly = false
+      reel.reveal()
+    } else if (id === 'orbit') {
+      track = ''
+      localOnly = false
+    } else if (id === 'node') t = d.at
+    else if (id === 'card') {
+      reel.reveal()
+      if (!localOnly) track = ''
+    }
   }
   function find(x, y) {
     const button = p.pick(x, y)
@@ -734,7 +564,7 @@ export function studio(canvas, ctx, engine, audio) {
       }
     }
     if (part) return { id: 'joint', part }
-    if (track) {
+    if (localOnly && track) {
       for (const f of plan.rows[track]) {
         const [a, b] = project(anchor(intended(plan, f.t), track))
         if (Math.hypot(a - x, b - y) < 20) return { id: 'node', at: f.t }
@@ -752,36 +582,57 @@ export function studio(canvas, ctx, engine, audio) {
       const point = along(path, d.ax + dx, d.ay + dy)
       plan.beat = point.t
       t = 0
-      center = 0
+      reel.reveal()
     } else if (d.id === 'joint') {
+      if (track !== group(d.part)) localOnly = false
       track = group(d.part)
       if (d.moved) {
         plan = copy(d.before.plan)
         adjust(plan, t, d.part, project, dx, dy)
       }
-    } else if (d.id === 'scrub') {
-      t = bounds().to(x)
+    } else if (
+      d.id === 'strip' ||
+      d.id === 'insert' ||
+      (d.id === 'card' && d.overflow && !d.active && editing())
+    ) {
+      if (d.moved) {
+        d.pan = true
+        t = d.before.t
+        reel.pan(d.scroll, dx)
+      } else if (d.id === 'card') t = d.time
+    } else if (d.id === 'pulse') {
+      const row = plan.rows[track],
+        f = row[d.index]
+      if (d.moved) {
+        keyAt(row, f.t)
+        keyAt(row, row[d.index - 1].t)
+      }
+      f.peak = clamp(d.peak + dx / d.gap, 0.23, 0.77)
+      t = lerp(row[d.index - 1].t, f.t, f.peak)
+    } else if (d.id === 'card') {
+      t = d.time
       if (!editing()) {
+        if (d.moved) {
+          const i = clamp((x - d.layout.left) / d.layout.step, 0, plan.cards.length - 1),
+            j = Math.floor(i)
+          t = lerp(plan.cards[j].t, plan.cards[Math.ceil(i)].t, i - j)
+        }
         time = real(plan, t)
         phase = 'pause'
-      }
-    } else if (d.id === 'key' || d.id === 'peak') {
-      const row = plan.rows[d.k],
-        f = row[d.i],
-        a = row[d.i - 1],
-        b = row[d.i + 1]
-      if (d.id === 'peak') {
-        f.peak = clamp(d.old.peak + (dx * d.seconds) / (f.t - a.t), 0.23, 0.77)
-        t = lerp(a.t, f.t, f.peak)
-      } else {
-        if (a && b && d.moved && f.t !== 0) {
-          f.t = clamp(
-            d.old.t + dx * d.seconds,
-            Math.max(a.t + 0.012, d.old.t > 0 ? 0.012 : START),
-            Math.min(b.t - 0.012, d.old.t < 0 ? -0.012 : END)
-          )
-        }
-        t = f.t
+      } else if (d.moved) {
+        plan = copy(d.before.plan)
+        if (localOnly) {
+          const row = plan.rows[track],
+            i = d.index
+          if (i > 0 && i < row.length - 1 && d.time !== 0) {
+            keyAt(row, t)
+            t = row[i].t = clamp(
+              t + (dx * 0.0015) / u,
+              Math.max(row[i - 1].t + 0.005, t > 0 ? 0.005 : -Infinity),
+              Math.min(row[i + 1].t - 0.005, t < 0 ? -0.005 : Infinity)
+            )
+          }
+        } else t = movePose(plan, d.index, (dx * 0.0015) / u)
       }
     } else if (d.id === 'node') {
       t = d.at
@@ -808,22 +659,21 @@ export function studio(canvas, ctx, engine, audio) {
         plan = drag.before.plan
         t = drag.before.t
         track = drag.before.track
+        localOnly = drag.before.localOnly
         drag = null
       }
-      zoomGesture = { distance: Math.max(5, distance()), zoom, scale, scene: y < dock() }
+      zoomGesture = { distance: Math.max(5, distance()), zoom, scene: y < dock() }
       return
     }
     if (pointers.size > 1 || zoomGesture) return
     const hit = find(x, y)
-    const { left, right, span } = bounds()
     drag = {
       ...hit,
+      layout,
       x,
       y,
       yaw,
       before: snapshot(),
-      seconds: span / (right - left),
-      old: hit.k ? copy(plan.rows[hit.k][hit.i]) : null,
     }
     if (hit.id === 'curve' || hit.id === 'curveGrip') {
       const [a, b] = projectBall(plan.beat)
@@ -839,10 +689,6 @@ export function studio(canvas, ctx, engine, audio) {
     if (zoomGesture && pointers.size === 2) {
       const f = distance() / zoomGesture.distance
       if (zoomGesture.scene) zoom = clamp(zoomGesture.zoom * f, 0.6, 1.45)
-      else {
-        scale = clamp(zoomGesture.scale * f, 1, 5)
-        center = t
-      }
       invalidate()
     } else if (drag) update(drag, e.clientX, e.clientY)
   })
@@ -856,6 +702,8 @@ export function studio(canvas, ctx, engine, audio) {
         plan = d.before.plan
         t = d.before.t
         track = d.before.track
+        localOnly = d.before.localOnly
+        reel.restore(d.before.scroll)
       } else {
         update(d, e.clientX, e.clientY)
         if (!d.moved) tap(d)
@@ -885,14 +733,16 @@ export function studio(canvas, ctx, engine, audio) {
     }
     invalidate()
   })
-  canvas.addEventListener('dblclick', (e) => {
-    if (editing() && track && e.clientY > dock() + 54 * u) {
-      const prev = snapshot()
-      t = keyAt(plan.rows[track], bounds().to(e.clientX)).t
-      remember(prev)
+  canvas.addEventListener(
+    'wheel',
+    (e) => {
+      if (e.clientY < dock() || !editing()) return
+      e.preventDefault()
+      reel.pan(reel.offset(), -(e.deltaX || e.deltaY))
       invalidate()
-    }
-  })
+    },
+    { passive: false }
+  )
   function frame(now) {
     requestAnimationFrame(frame)
     if (!engine.panorama.image?.complete || !w || document.hidden) return

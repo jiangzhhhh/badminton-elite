@@ -12,7 +12,10 @@ with sync_playwright() as pw:
     page = b.new_page(viewport=dict(width=1194,height=834),has_touch=True,is_mobile=True)
     errors = []
     page.on('pageerror', lambda error:errors.append(str(error)))
-    page.add_init_script(DRAWING.replace('SEED','123'))
+    # Only the full court starts a new canvas frame. Smaller drawImage calls
+    # are live pictures of the player inside the strip.
+    page.add_init_script(DRAWING.replace('SEED','123').replace(
+        "if(key==='drawImage')", "if(key==='drawImage' && a[1]===0 && a[2]===0)"))
     page.goto(url)
     cdp=page.context.new_cdp_session(page)
 
@@ -43,29 +46,41 @@ with sync_playwright() as pw:
             act(lambda:cdp.send('Input.dispatchTouchEvent',dict(type='touch'+kind,touchPoints=points)))
 
     wait('沿球路拖动')
-    assert '2.50 m' in words()
+    def gaps():
+        return page.evaluate("drawing.circles.filter(a=>a[1]>685 && a[2]>16 && a[2]<17).map(a=>a.slice(0,2))")
+
+    assert len(gaps())==8,(words(),gaps())
+    assert not any(label.endswith(' ms') for label in words())
+    for i,label in [(5,'过渡'),(0,'起势'),(-1,'收拍')]:
+        act(lambda:page.touchscreen.tap(*gaps()[i]))
+        wait(label)
+        assert len(gaps())==9
+        drag(*coords('手肘'),-24,23)
+        wait('顶肘节奏')
+        tap('移除')
+        assert label not in words(),words()
+        assert len(gaps())==8
+    tap('复原')
     # Grab the cork itself where it overlaps the racket. Slide outside
     # the line then release. No timing slider or internal game API.
     x,y=page.evaluate("drawing.rings.find(a=>a[3]==='#ffdb65' && a[2]>18).slice(0,2)")
     drag(x,y,-54,118)
-    assert '2.50 m' not in words(),words()
+    selected=page.evaluate("drawing.rings.find(a=>a[3]==='#ffdb65' && a[2]>18).slice(0,2)")
+    assert selected[1]>y+60,selected
     tap('播放')
     wait('挥空')
     tap('继续编辑')
     tap('复原')
     tap('架拍')
-    wait('-760 ms')
+    drag(*coords('架拍'),48,0)
     drag(*coords('手肘'),14,-25)
-    wait('局部帧')
-    drag(*coords('-760 ms'),48,0)
-    assert '-760 ms' not in words(),words()
-    tap('复原')
-    tap('全身')
-    tap('伸肘')
-    wait('局部帧')
-    peaks=page.evaluate("drawing.rings.filter(a=>a[3]==='#ffdb65' && a[1]>750)")
+    tap('顶肘节奏')
+    wait('全身')
+    peaks=page.evaluate("drawing.rings.filter(a=>a[3]==='#ffdb65' && a[1]>695)")
     assert peaks
-    drag(*peaks[0][:2],35,0)
+    drag(*peaks[0][:2],25,0)
+    tap('全身')
+    wait('架拍')
     tap('复原')
     tap('播放')
     wait('后场落点')
