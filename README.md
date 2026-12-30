@@ -1,6 +1,6 @@
 # AERIS 羽境
 
-**[进入正手高远球实验室](https://jiangzhhhh.github.io/badminton-elite/?v=3.0.0)**　·　[自由对练](https://jiangzhhhh.github.io/badminton-elite/?mode=rally&v=3.0.0)　·　[正手发球](https://jiangzhhhh.github.io/badminton-elite/?mode=serve&v=3.0.0)　·　[下载离线版](https://jiangzhhhh.github.io/badminton-elite/releases/3.0.0/AERIS-3.0.0.zip)
+**[进入正手高远球实验室](https://jiangzhhhh.github.io/badminton-elite/?v=3.1.0)**　·　[自由对练](https://jiangzhhhh.github.io/badminton-elite/?mode=rally&v=3.1.0)　·　[正手发球](https://jiangzhhhh.github.io/badminton-elite/?mode=serve&v=3.1.0)　·　[下载离线版](https://jiangzhhhh.github.io/badminton-elite/releases/3.1.0/AERIS-3.1.0.zip)
 
 击球时摆出一样的姿势，提前或推迟顶肘，球还会落在同一个地方吗？在 iPad 上横屏打开训练场，试着改动一帧。
 
