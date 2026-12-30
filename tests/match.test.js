@@ -60,3 +60,59 @@ test('continuous play can go both ways, a winner serves, and all poses remain fi
   assert.equal(g.score[0] + g.score[1], points)
   assert.ok(longest >= 3 && g.score[0] > 0)
 })
+
+function receive(type, x, z, side) {
+  const game = new Match(() => 0.5)
+  game.phase = 'live'
+  game.time = game.beat = 0
+  game.players[0].p.set(-3.6, 0, 0)
+  game.ball.p = V(x, 2.2, z)
+  game.hit(1, { type, side, charge: 0.65 })
+  return game
+}
+
+test('the first lit frame accepts a swing through contact even with a held or reversed stick', () => {
+  for (const type of ['clear', 'drive', 'smash', 'drop'])
+    for (const x of [1.7, 3.5, 5.5])
+      for (const z of [-2, 0, 2])
+        for (const side of [-1, 1])
+          for (const mode of ['neutral', 'lateral', 'reverse']) {
+            const g = receive(type, x, z, side)
+            assert.ok(g.flight.in)
+            let queued = false
+            for (let frame = 0; frame < 600 && g.phase === 'live' && !g.receiver; frame++) {
+              if (!queued && g.swingOpen) {
+                g.input(gesture(0, -45, 0))
+                queued = true
+              }
+              const stick =
+                mode === 'neutral' ? null : V(0, 0, mode === 'reverse' && frame < 34 ? -side : side)
+              g.step(g.pace / 120, stick)
+            }
+            assert.equal(g.rally, 2, [type, x, z, side, mode].join(' '))
+            assert.equal(g.buffer, null)
+          }
+})
+
+test('aligned input accelerates the run and the player brakes before running through the contact', () => {
+  const auto = receive('clear', 3.5, 0, 1)
+  const boosted = receive('clear', 3.5, 0, 1)
+  const dir = boosted.goal.clone().sub(boosted.players[0].p).normalize()
+  const gap = (g) => g.goal.distanceTo(g.players[0].p)
+  for (let i = 0; i < 30; i++) {
+    auto.step(1 / 120)
+    boosted.step(1 / 120, dir)
+  }
+  assert.ok(gap(boosted) < gap(auto))
+  while (boosted.time < boosted.beat) boosted.step(1 / 120, dir)
+  assert.ok(gap(boosted) < 0.12)
+})
+
+test('incoming clear gives a full second to swing and a premature input does not carry over', () => {
+  const g = receive('clear', 3.5, 0, 1)
+  assert.equal(g.swingOpen, false)
+  g.input(gesture(0, 0, 0))
+  assert.equal(g.buffer, null)
+  while (!g.swingOpen && g.phase === 'live') g.step(g.pace / 120)
+  assert.ok((g.beat - g.time) / g.pace >= 1)
+})

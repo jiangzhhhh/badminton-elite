@@ -10,7 +10,7 @@ export function matchPose(game, i, charging) {
   const incoming = game.phase === 'live' && game.receiver === i
   const serve = game.phase === 'serve' && game.server === i
   const swing = a.stroke && a.stroke.age < 0.46 ? a.stroke : null
-  const committed = i || (game.buffer && game.time - game.buffer.at < 0.64)
+  const committed = i || !!game.buffer
   const age = swing?.age ?? (incoming ? Math.min(committed ? 0 : -0.14, game.time - game.beat) : -0.5)
   const load = swing
     ? 1 - smooth(age, 0.16, 0.46)

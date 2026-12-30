@@ -16,6 +16,8 @@ with sync_playwright() as pw:
     # are live pictures of the player inside the strip.
     page.add_init_script(DRAWING.replace('SEED','123').replace(
         "if(key==='drawImage')", "if(key==='drawImage' && a[1]===0 && a[2]===0)"))
+    # Fix the opponent's choice to a deep clear for repeatable timing.
+    page.add_init_script('Math.random=()=>0.37')
     page.goto(url)
     cdp=page.context.new_cdp_session(page)
 
@@ -37,11 +39,15 @@ with sync_playwright() as pw:
     touch('Move',(1,160,583))
     touch('Start',(1,160,583),(2,1010,630))
     wait('发高球')
-    touch('End',(1,160,583))
-    touch('End')
+    touch('End',(2,1010,630))
+    # Keep the left thumb down through the return, then reverse it.
     wait('挥拍！')
-    page.touchscreen.tap(1020,640)
+    assert not page.evaluate("drawing.has('辅助跑位')")
+    touch('Move',(1,226,650))
+    touch('Start',(1,226,650),(2,1020,640))
+    touch('End',(2,1020,640))
     page.wait_for_function("()=>drawing.words.some(a=>a[0].startsWith('你 · ')||a[0]==='3 拍')",timeout=45000)
+    touch('End')
     print('touch rally passed',flush=True)
     assert not errors,errors
     b.close()

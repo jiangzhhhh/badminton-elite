@@ -68,9 +68,20 @@ export class Match {
       v: V(0, -1),
     }
   }
+  // Only the simulation clock slows. Hold gestures and HUD timers use real time.
+  get pace() {
+    if (this.phase !== 'live') return 1
+    if (this.receiver) return 0.8
+    return clamp(this.beat / 1.05, 0.4, 0.62)
+  }
+  get swingOpen() {
+    return (
+      this.phase === 'live' && !this.receiver && this.flight.over && this.time >= this.beat - this.pace * 1.05
+    )
+  }
   input(cmd) {
     if (this.phase === 'serve' && !this.server) this.hit(0, cmd)
-    else if (this.phase === 'live' && this.receiver === 0) this.buffer = { ...cmd, at: this.time }
+    else if (this.swingOpen) this.buffer = { ...cmd }
   }
   hit(i, cmd) {
     const a = this.players[i],
@@ -155,16 +166,19 @@ export class Match {
     const a = this.players[i],
       manual = !i && stick?.lengthSq() > 0.01
     const chasing = i === this.receiver
-    const speed = manual ? 5.85 : i ? 3.54 : 4.62
+    // While recovering, steer a limited distance from centre. On reception,
+    // keep the intercept as the destination even with the stick held down.
     const target = chasing ? this.goal : V(-sign(i) * 3.6, 0, 0)
-    const v = manual
-      ? stick.clone().multiplyScalar(speed)
-      : target
-          .clone()
-          .sub(a.p)
-          .multiplyScalar(8)
-          .clampLength(0, chasing ? speed : 2.85)
-    if (!manual && this.time < (chasing ? (i ? this.reaction : 0.095) : 0.23)) v.set(0, 0, 0)
+    if (manual && !chasing) target.addScaledVector(stick, 1.05)
+    const v = target.clone().sub(a.p)
+    const distance = v.length()
+    const aligned = manual && chasing ? clamp(stick.dot(v) / Math.max(distance, 0.01)) : 0
+    const speed = chasing ? (i ? 3.54 : 4.62 + aligned * 1.23) : manual ? 4.65 : 2.85
+    // Start braking early enough to stop at the intercept, including when boosted.
+    const limit = i ? speed : Math.min(speed, Math.sqrt(2 * 23 * distance))
+    v.multiplyScalar(8).clampLength(0, limit)
+    const delay = chasing ? (i ? this.reaction : 0.095 * (1 - aligned)) : manual ? 0 : 0.23
+    if (this.time < delay) v.set(0, 0, 0)
     a.vel.add(v.sub(a.vel).clampLength(0, dt * 25))
     a.p.addScaledVector(a.vel, dt)
     a.stride += a.vel.length() * dt * 5
@@ -194,11 +208,11 @@ export class Match {
     this.elapsed += dt
     for (const a of this.players) if (a.stroke) a.stroke.age += dt
     if (this.phase === 'point') {
-      if (this.elapsed > 1.55) this.reset()
+      if (this.elapsed > 1.9) this.reset()
       return
     }
     if (this.phase === 'serve') {
-      if (this.server && this.elapsed > 1.18) this.ai()
+      if (this.server && this.elapsed > 1.7) this.ai()
       return
     }
     if (this.phase !== 'live') return
@@ -211,12 +225,7 @@ export class Match {
         this.ai()
         return
       }
-      if (
-        !this.receiver &&
-        this.buffer &&
-        this.time - this.buffer.at < 0.64 &&
-        this.time >= this.beat - 0.038
-      ) {
+      if (!this.receiver && this.buffer && this.time >= this.beat - 0.038) {
         this.hit(0, this.buffer)
         return
       }

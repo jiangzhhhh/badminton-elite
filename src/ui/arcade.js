@@ -65,7 +65,7 @@ export function arcade(canvas, c, engine, audio) {
     if (!attack) return
     const cmd = command()
     if (g.phase === 'live' && g.receiver === 1) notify('等对手回球')
-    else if (g.phase === 'live' && g.time < g.beat - 0.71) notify('太早了 · 再挥一次')
+    else if (g.phase === 'live' && !g.swingOpen) notify('太早了 · 再挥一次')
     g.input(cmd)
     attack = null
   }
@@ -173,6 +173,12 @@ export function arcade(canvas, c, engine, audio) {
     if (live) {
       const f = g.flight
       ring(f.land.p, 0.3, receive ? '#ffda76' : white, '#ffffff25')
+      if (receive && f.over && stick && g.goal.distanceTo(g.players[0].p) > 0.65) {
+        const start = project(g.players[0].p),
+          end = project(g.goal)
+        p.line([start, end], ice, 2 * u, [5 * u, 6 * u])
+        ring(g.goal, 0.28, ice, '#68faff24')
+      }
       const trail = []
       for (let j = 10; j >= 0; j--) trail.push(project(sample(f, g.time - j * 0.012).p))
       p.line(trail, '#fff18988', 4 * u)
@@ -230,13 +236,13 @@ export function arcade(canvas, c, engine, audio) {
       return
     }
     const ready = g.phase === 'serve' && !g.server
-    const cue = receive && g.time >= g.beat - 0.46 && g.flight.over
+    const cue = g.swingOpen
     const text = ready
       ? '右侧轻点发球'
       : !live
         ? '对手发球'
         : cue
-          ? g.buffer && g.time - g.buffer.at < 0.64
+          ? g.buffer
             ? '已准备'
             : '挥拍！'
           : clock < until
@@ -271,7 +277,7 @@ export function arcade(canvas, c, engine, audio) {
     }
     const v = direction()
     p.circle(x + v.z * 46 * u, y - v.x * 46 * u, 28 * u, '#95e9ef6e', '#eeffffe0', 2 * u)
-    if (!stick) center('跑位', x, y + 91 * u, 15)
+    if (!stick) center('辅助跑位', x, y + 91 * u, 15)
     const a = attack?.x ?? w - 128 * u,
       b = attack?.y ?? bottom - 133 * u
     const active = cue || ready || !!attack
@@ -316,7 +322,7 @@ export function arcade(canvas, c, engine, audio) {
     center(over ? (g.server ? '对手获胜' : '比赛胜利') : '暂停', x, y - 108 * u, 29, lime)
     if (over) center(g.score.join('  :  '), x, y - 29 * u, 50)
     else {
-      center('左侧拖动跑位，松手自动补位', x, y - 50 * u, 17)
+      center('左侧预判站位，顺着来球方向推杆加速', x, y - 50 * u, 17)
       center('右侧轻点平抽，长按松手轻吊', x, y - 15 * u, 17)
       center('上滑高远，下滑扣杀，斜滑控制方向', x, y + 20 * u, 17)
     }
@@ -334,7 +340,8 @@ export function arcade(canvas, c, engine, audio) {
     if (!paused) {
       clock += dt
       const v = direction()
-      for (let remaining = dt; remaining > 0; remaining -= 1 / 120) g.step(Math.min(remaining, 1 / 120), v)
+      for (let remaining = dt; remaining > 0; remaining -= 1 / 120)
+        g.step(Math.min(remaining, 1 / 120) * g.pace, v)
       for (const event of g.events.splice(0)) {
         audio.emit(event.id, event)
         if (event.applause) audio.emit('applause')
