@@ -1,3 +1,4 @@
+import { coach } from './ui/coach.js'
 import { studio } from './ui/studio.js'
 import { world } from './arena/world.js'
 import { orbitView, betweenViews } from './arena/camera.js'
@@ -84,7 +85,8 @@ try {
   throw error
 }
 const mode = new URLSearchParams(location.search).get('mode')
-if (!mode || mode === 'studio') studio(canvas, context, engine, audio)
+if (!mode || mode === 'coach') coach(canvas, context, engine, audio)
+else if (mode === 'studio') studio(canvas, context, engine, audio)
 else classic()
 
 function classic() {

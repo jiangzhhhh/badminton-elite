@@ -1,6 +1,6 @@
 import { ice, ink, lime, white } from './paint.js'
 import { portraits } from '../arena/portrait.js'
-import { target, skeleton, ballAt, real, tracks } from '../core/studio.js'
+import { motionTarget, skeleton, ballAt, real, tracks } from '../core/studio.js'
 import { clamp } from '../core/math.js'
 
 const gold = '#ffdb65'
@@ -21,15 +21,18 @@ export function strip(renderer) {
     scroll = offset
   }
 
-  function paint(p, { plan, t, track, localOnly, editing, dock, bottom, drag, phase, rate, hit }) {
+  function paint(
+    p,
+    { plan, t, track, localOnly, editing, dock, bottom, drag, phase, rate, hit, guided = false }
+  ) {
     const { w, u, g } = p
     const small = p.h < 510
     const h = bottom - dock,
       cy = dock + h * 0.51
     const cards = localOnly ? plan.rows[track] : plan.cards
     const nearest = cards.reduce((a, c, i) => (Math.abs(c.t - t) < Math.abs(cards[a].t - t) ? i : a), 0)
-    const end = w - (small ? 95 : 109) * u
-    const gap = Math.max(42, 44 * u),
+    const end = w - (guided ? 137 : small ? 95 : 109) * u
+    const gap = guided ? Math.max(12, 19 * u) : Math.max(42, 44 * u),
       padding = 8 * u
     const width = clamp((end - 2 * padding - gap) / cards.length - gap, 68 * u, 99 * u)
     const step = width + gap
@@ -74,9 +77,9 @@ export function strip(renderer) {
       g.translate(shift, 0)
       const a = x - width / 2,
         r = 14 * u
-      const pose = target(plan.rows, f.t)
-      const key = JSON.stringify([pose, plan.feet, plan.beat])
-      const image = photo(skeleton(plan, pose), ball, key)
+      const pose = motionTarget(plan, f.t)
+      const key = JSON.stringify([pose, plan.feet, plan.beat, plan.jump, plan.jump != null ? f.t : 0])
+      const image = photo(skeleton(plan, pose, real(plan, f.t)), ball, key)
       const color = active ? lime : f.t === 0 ? gold : white
       g.save()
       g.shadowColor = active ? '#d4fd4933' : '#00101eb0'
@@ -117,6 +120,7 @@ export function strip(renderer) {
     for (let i = 0; i <= cards.length; i++) {
       const x = X(i)
       if (x < 0 || x > end) continue
+      if (guided) continue
       if (editing && drag?.id === 'card' && drag.moved && !drag.pan) continue
       if (!editing) {
         if (i && i < cards.length) p.icon('forward', x, cy, 18, i <= nearest ? lime : '#d9faff80')
@@ -166,12 +170,21 @@ export function strip(renderer) {
       )
     }
     const px = (w + end) / 2
-    const title = phase === 'play' ? '暂停' : phase === 'pause' ? '继续' : phase === 'done' ? '重播' : '播放'
+    const title =
+      guided && phase === 'edit'
+        ? '挥拍'
+        : phase === 'play'
+          ? '暂停'
+          : phase === 'pause'
+            ? '继续'
+            : phase === 'done'
+              ? '重播'
+              : '播放'
     p.button(
       'play',
       px,
       cy - 11 * u,
-      small ? 76 : 89,
+      guided ? 116 : small ? 76 : 89,
       title,
       phase === 'play' ? 'pause' : 'play',
       'main',
@@ -179,7 +192,7 @@ export function strip(renderer) {
     )
     p.text(rate + '×', px, cy + 30 * u, 15, white, 700, 'center')
     p.zone('rate', px, cy + 32 * u, w - end, 34 * u)
-    if (!editing)
+    if (!guided && !editing)
       p.button('contact', w - 66 * u, dock - 29 * u, 112, hit ? '触球' : '最近点', 'aim', 'plain', 42)
     if (limit) {
       const y = bottom - 4 * u

@@ -1,5 +1,5 @@
 import { V, clamp, lerp, diff, offset, up, right } from './math.js'
-import { DT, sample } from './flight.js'
+import { DT, sample, G } from './flight.js'
 import { trunk, rig, UPPER, LOWER } from './rig.js'
 import { playShot } from './contact.js'
 import { opening } from './rally.js'
@@ -21,6 +21,13 @@ const spec = {
     [-0.2, 0.2, 1.6, 13],
     [0, 0.23, 1.8, 19],
     [-0.36, 0.54, 4, 36],
+  ],
+  axial: [[-1.32, 1.32, 17, 220]],
+  flank: [[-0.43, 0.43, 5, 60]],
+  free: [
+    [-0.12, 0.62, 3.7, 42],
+    [-0.52, 0.59, 4, 50],
+    [-0.48, 0.26, 3.4, 46],
   ],
   hip: [[-1, 0.65, 8, 80]],
   body: [[-0.92, 0.82, 9, 120]],
@@ -151,7 +158,28 @@ export const origin = entry.feed.beat - 0.015
 export const ballAt = (t) => sample(flight, origin + t)
 export const limits = [-0.49, flight.duration - origin - 0.02]
 export const home = V(-4.055, 0, 0.062)
-export function skeleton(plan, q) {
+// Compact, smooth corrections around a grabbed point on the movement.
+// Per-limb phase shifts retime the reference, never the incoming shuttle.
+export function motionTarget(plan, t) {
+  if (!plan.edits) return target(plan.rows, t)
+  const q = {}
+  for (const [k, row] of Object.entries(plan.rows)) {
+    const shift = plan.timing[k] ?? 0
+    q[k] = values(row, t - shift)
+  }
+  for (const edit of plan.edits) {
+    for (const [k, v] of Object.entries(edit.delta)) {
+      // A later timing change carries the hand-shaped correction along with the joint.
+      const x = (t - edit.t - (plan.timing[k] ?? 0) + (edit.timing?.[k] ?? 0)) / edit.span
+      if (Math.abs(x) >= 1) continue
+      const weight = (1 - x * x) ** 3
+      for (let i = 0; i < v.length; i++) q[k][i] += weight * v[i]
+    }
+  }
+  for (const k in q) q[k] = bounded(k, q[k])
+  return q
+}
+export function skeleton(plan, q, time = 0) {
   const {
     base: [shift, bend, lean],
     hip: [hip],
@@ -167,21 +195,40 @@ export function skeleton(plan, q) {
     .lerp(feet[1], 0.5)
     .add(V(shift, 0, 0))
   const yaw = hip + chest
-  const b = trunk({ feet, p, h: 0, yaw: 0, dip: 0 }, lean, bend, yaw, 0.054, hip)
+  let h = 0,
+    dip = 0,
+    air = false
+  if (plan.jump != null) {
+    const dt = time - plan.jump,
+      speed = 1.82,
+      duration = (2 * speed) / G
+    air = dt >= 0 && dt < duration
+    if (air) {
+      h = dt * (speed - (G * dt) / 2)
+      for (const foot of feet) foot.y += h
+    } else if (dt < 0) dip = 0.087 * Math.sin(Math.PI * clamp(-dt / 0.21)) ** 2
+    else dip = 0.085 * Math.sin(Math.PI * clamp((dt - duration) / 0.22)) ** 2
+  }
+  const b = trunk({ feet, p, h, yaw: 0, dip, air }, lean, bend, yaw, 0.054, hip, q.flank?.[0] ?? 0)
   const axis = (angle, out) =>
     V(Math.sin(angle) * Math.cos(out), Math.cos(angle) * Math.cos(out), Math.sin(out)).applyAxisAngle(up, yaw)
   const arm = axis(lift, spread),
     fore = axis(lift + flex, -0.035)
+  const spin = q.axial?.[0] ?? 0
+  fore.applyAxisAngle(arm, spin)
   const elbow = offset(b.r, arm, UPPER),
     wrist = offset(elbow, fore, LOWER)
   const d = axis(lift + flex + lag, 0.11),
     n = axis(lift + flex + lag + Math.PI / 2, 0).applyAxisAngle(d, face)
   const free = clamp((lift - 1.1) * 0.8 + spread - 0.5)
-  const pose = rig(b, wrist, d, n, b.l.clone().add(V(0.41, 0.59 * free - 0.31, -0.12)), arm, roll)
+  d.applyAxisAngle(arm, spin)
+  n.applyAxisAngle(arm, spin)
+  const other = q.free ? V(...q.free) : V(0.41, 0.59 * free - 0.31, -0.12)
+  const pose = rig(b, wrist, d, n, b.l.clone().add(other), arm, roll)
   pose.mass.addScaledVector(diff(wrist, b.r), 0.05)
   return pose
 }
-export const intended = (plan, t) => skeleton(plan, target(plan.rows, t))
+export const intended = (plan, t) => skeleton(plan, motionTarget(plan, t), real(plan, t))
 
 // Integrate finite-bandwidth joint drives at 240 Hz. Coordinates are relative:
 // a rotating parent carries its children, whose inertia opposes acceleration.
@@ -195,18 +242,18 @@ export function simulate(source) {
     finish = real(plan, plan.cards.at(-1).t)
   const pause = origin + start,
     duration = Math.max(flight.duration - pause, finish - start)
-  const q = target(plan.rows, plan.cards[0].t),
+  const q = motionTarget(plan, plan.cards[0].t),
     vel = structuredClone(q)
   for (const k in vel) vel[k].fill(0)
   const frames = [structuredClone(q)],
     speeds = [0]
-  let prev = skeleton(plan, q).bat.p
+  let prev = skeleton(plan, q, start).bat.p,
+    before = structuredClone(q)
   for (let i = 1; i <= Math.ceil(duration / DT); i++) {
     const t = start + i * DT,
-      goal = target(plan.rows, local(plan, t)),
-      before = target(plan.rows, local(plan, t - DT))
+      goal = motionTarget(plan, local(plan, t))
     const acc = {}
-    for (const k in spec) {
+    for (const k in plan.rows) {
       const load = k === 'body' || k === 'elbow' ? 1 + 0.22 * Math.cos(q.hand[0]) : 1
       const lag =
         { body: acc.hip * 0.29, elbow: acc.body * 0.11, hand: acc.elbow * 0.33, bat: acc.hand * 0.34 }[k] || 0
@@ -225,17 +272,18 @@ export function simulate(source) {
       }
     }
     frames.push(structuredClone(q))
-    const p = skeleton(plan, q).bat.p
+    before = goal
+    const p = skeleton(plan, q, t).bat.p
     speeds.push(p.distanceTo(prev) / DT)
     prev = p
   }
   function poseAt(s) {
     const f = clamp(s / DT, 0, frames.length - 1),
       i = Math.floor(f)
-    if (f === i) return skeleton(plan, frames[i])
+    if (f === i) return skeleton(plan, frames[i], s + start)
     const q = {}
-    for (const k in spec) q[k] = frames[i][k].map((x, j) => lerp(x, frames[i + 1][k][j], f - i))
-    return skeleton(plan, q)
+    for (const k in plan.rows) q[k] = frames[i][k].map((x, j) => lerp(x, frames[i + 1][k][j], f - i))
+    return skeleton(plan, q, s + start)
   }
   const shot = playShot({ ...entry.feed, pause }, plan, { poseAt, duration })
   const contact = shot.nearest.t + start
@@ -274,6 +322,8 @@ export function keyAt(row, t) {
 }
 export function anchor(b, id) {
   return {
+    free: b.off[2],
+    flank: b.neck,
     base: b.pelvis,
     body: b.r,
     hip: b.hips[1],

@@ -73,7 +73,7 @@ export function connect(canvas, ui, session, hud, view, audio, dirty, notify) {
     } else if (id === 'close' || id === 'closeHelp') close()
     else if (id.startsWith('mode-')) {
       close()
-      if (id === 'mode-studio') location.search = '?mode=studio'
+      if (id === 'mode-studio') location.search = '?mode=coach'
       else game.changeMode(id.slice(5))
     } else if (id.startsWith('serve')) game.revise(servicePlan(+id.at(-1)))
     else if (id in branches) ui.branch = ui.branch === id ? null : id

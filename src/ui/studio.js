@@ -416,7 +416,8 @@ export function studio(canvas, ctx, engine, audio) {
     const rows =
       menu === 'mode'
         ? [
-            ['studio', '动作实验室 · 正手高远球'],
+            ['coach', '动作对照 · 正手高远球'],
+            ['studio', '快照编辑器'],
             ['rally', '自由对练'],
             ['serve', '正手发球'],
           ]

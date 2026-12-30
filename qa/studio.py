@@ -5,7 +5,7 @@ import sys
 from playwright.sync_api import sync_playwright
 from touch import DRAWING
 
-url = sys.argv[1] if len(sys.argv)>1 else 'http://127.0.0.1:3000/'
+url = sys.argv[1] if len(sys.argv)>1 else 'http://127.0.0.1:3000/?mode=studio'
 with sync_playwright() as pw:
     b = pw.chromium.launch(executable_path=os.environ.get('CHROMIUM') or shutil.which('chromium'),
                            args=['--enable-unsafe-swiftshader','--disable-dev-shm-usage'])
