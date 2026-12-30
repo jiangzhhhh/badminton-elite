@@ -1,0 +1,236 @@
+import { V, clamp, mirror } from './math.js'
+import { aim, fly, sample, descend } from './flight.js'
+
+export const names = {
+  clear: '高远',
+  drop: '轻吊',
+  drive: '平抽',
+  smash: '扣杀',
+  serve: '发球',
+  lift: '挑球',
+}
+export function gesture(x, y, hold) {
+  const type =
+    y < -28 ? 'clear' : y > 28 ? 'smash' : Math.abs(x) > 24 ? 'drive' : hold > 0.38 ? 'drop' : 'drive'
+  return { type, side: clamp(x / 85, -1, 1), charge: clamp(hold / 0.62) }
+}
+
+export function targetFor(cmd, service, z) {
+  if (service) return V(cmd.type === 'drop' ? 2.5 : 5.85, 0.022, -Math.sign(z) * 1.54)
+  const depth = { drop: 1.14, smash: 3.8, drive: 5.18, clear: 6.11, lift: 6.11 }
+  return V(depth[cmd.type], 0.022, cmd.side * 2.27)
+}
+// Solve for flight time as well as direction. Lower contacts need a higher arc.
+export function delivery(p, end, type, power) {
+  const length = p.distanceTo(end)
+  let t =
+    type === 'clear' || type === 'lift' || type === 'serve'
+      ? 1.51 + length * 0.021
+      : type === 'drop'
+        ? 0.98 + 0.048 * length
+        : (type === 'smash' ? 0.29 : 0.42) + length * (0.055 - 0.018 * power)
+  let f
+  for (let i = 0; i < 22; i++) {
+    const v = aim(p, end, t)
+    f = fly(p, v)
+    if (f.over && f.cross.clearance > (type === 'smash' ? 0.035 : 0.12) && v.length() < 86) break
+    if (t > 1.91) break
+    t += 0.065
+  }
+  return f
+}
+const sign = (i) => (i ? -1 : 1)
+const player = () => ({ p: V(), vel: V(), stride: 0, stroke: null })
+export class Match {
+  constructor(random = Math.random) {
+    this.random = random
+    this.players = [player(), player()]
+    this.score = [0, 0]
+    this.server = 0
+    this.events = []
+    this.reset()
+  }
+  reset() {
+    this.phase = 'serve'
+    this.elapsed = 0
+    this.rally = 0
+    this.flight = null
+    this.buffer = null
+    this.last = null
+    const side = this.score[this.server] % 2 === 0 ? 1 : -1
+    this.players.forEach((a, i) => {
+      a.p.set(-sign(i) * (i === this.server ? 3.45 : 4.06), 0, sign(i) * side * 0.96)
+      a.vel.set(0, 0, 0)
+      a.stroke = null
+    })
+    this.ball = {
+      p: this.players[this.server].p.clone().add(V(0.64 * sign(this.server), 1.04, 0.25 * sign(this.server))),
+      v: V(0, -1),
+    }
+  }
+  input(cmd) {
+    if (this.phase === 'serve' && !this.server) this.hit(0, cmd)
+    else if (this.phase === 'live' && this.receiver === 0) this.buffer = { ...cmd, at: this.time }
+  }
+  hit(i, cmd) {
+    const a = this.players[i],
+      s = sign(i),
+      p = this.ball.p
+    const service = this.phase === 'serve',
+      r = this.random
+    const reach = a.p.distanceTo(V(p.x, 0, p.z))
+    const quality = service
+      ? 1
+      : clamp(
+          1 -
+            0.55 * Math.max(0, reach - 0.68) -
+            0.5 * Math.max(0, 1.35 - p.y) -
+            0.22 * Math.abs(this.time - this.beat)
+        )
+    let type = service ? 'serve' : cmd.type
+    if (!service && p.y < 1.12 && type !== 'drop') type = 'lift'
+    else if (type === 'smash' && p.y < 1.88) type = 'drive'
+    const power = clamp(0.6 * quality + 0.4 * cmd.charge)
+    const end = targetFor(service ? cmd : { ...cmd, type }, service, p.z)
+    const scatter = (1 - quality) * 0.94 + (i ? 0.29 + clamp((this.rally - 5) / 16) * 1.12 : 0.07)
+    if (!service) end.z += (r() - 0.5) * 2 * scatter
+    end.x = s * (end.x + (r() - 0.5) * scatter * 1.6)
+    this.flight = delivery(p, end, service && cmd.type === 'drop' ? 'drop' : type, power)
+    this.receiver = 1 - i
+    this.time = 0
+    this.phase = 'live'
+    this.rally++
+    this.buffer = null
+    this.reaction = 0.135 + r() * 0.145 + clamp((this.rally - 6) / 12) * 0.13
+    const f = this.flight
+    this.beat = descend(f, 2.22).t
+    // Intercept only after the net. On a flat drive, meet the shuttle where
+    // the runner can actually reach it instead of sprinting past it to the net.
+    let best = Infinity,
+      bestTime = 0
+    const runner = this.players[this.receiver]
+    const delay = i ? 0.095 : this.reaction,
+      speed = i ? 4.62 : 3.54
+    for (const q of f.pts) {
+      if (q.t < this.beat || s * q.p.x < 0.38 || q.p.y < 0.36 || q.p.y > 2.5) continue
+      const dx = q.p.x + s * 0.55 - runner.p.x,
+        dz = q.p.z + s * 0.24 - runner.p.z
+      const gap = Math.max(0, Math.hypot(dx, dz) - Math.max(0, q.t - delay - 0.08) * speed - 0.44)
+      const cost = gap * 3 + Math.abs(q.p.y - 2.16) * 0.7 + q.t * 0.4
+      if (cost < best) {
+        best = cost
+        this.meet = q.p
+        this.goal = q.p
+          .clone()
+          .setY(0)
+          .add(V(s * 0.55, 0, s * 0.24))
+        bestTime = q.t
+      }
+    }
+    if (best === Infinity) {
+      this.meet = f.land.p
+      this.goal = runner.p.clone()
+      this.beat = f.duration
+    } else this.beat = bestTime
+    this.last = { type, i, quality }
+    a.stroke = { p: i ? mirror(p) : p.clone(), age: 0, type }
+    this.events.push({ id: i ? 'opponent' : 'hit', quality, type })
+  }
+  canHit() {
+    if (this.phase !== 'live' || !this.flight.over) return false
+    const i = this.receiver,
+      p = this.ball.p,
+      a = this.players[i],
+      dx = (p.x - a.p.x) * sign(i),
+      dz = (p.z - a.p.z) * sign(i)
+    return (
+      sign(i) * p.x < -0.15 &&
+      p.y < 2.68 &&
+      p.y > 0.23 &&
+      dx > -0.52 &&
+      Math.hypot(dx - 0.33, dz - 0.13) < (i ? 1.01 : 1.29)
+    )
+  }
+  move(i, dt, stick) {
+    const a = this.players[i],
+      manual = !i && stick?.lengthSq() > 0.01
+    const chasing = i === this.receiver
+    const speed = manual ? 5.85 : i ? 3.54 : 4.62
+    const target = chasing ? this.goal : V(-sign(i) * 3.6, 0, 0)
+    const v = manual
+      ? stick.clone().multiplyScalar(speed)
+      : target
+          .clone()
+          .sub(a.p)
+          .multiplyScalar(8)
+          .clampLength(0, chasing ? speed : 2.85)
+    if (!manual && this.time < (chasing ? (i ? this.reaction : 0.095) : 0.23)) v.set(0, 0, 0)
+    a.vel.add(v.sub(a.vel).clampLength(0, dt * 25))
+    a.p.addScaledVector(a.vel, dt)
+    a.stride += a.vel.length() * dt * 5
+    a.p.x = -sign(i) * clamp(-sign(i) * a.p.x, 0.42, 6.64)
+    a.p.z = clamp(a.p.z, -2.94, 2.94)
+  }
+  ai() {
+    const r = this.random,
+      b = this.players[0].p
+    const side = (r() < 0.78 ? (b.z > 0 ? -1 : 1) : r() < 0.5 ? -1 : 1) * (0.54 + 0.44 * r())
+    const n = r()
+    const type =
+      b.x < -4.55 && n < 0.53
+        ? 'drop'
+        : b.x > -2.5 && n < 0.64
+          ? 'clear'
+          : n < 0.18
+            ? 'drop'
+            : n < 0.48
+              ? 'clear'
+              : n < 0.79
+                ? 'drive'
+                : 'smash'
+    this.hit(1, { type, side, charge: r() })
+  }
+  step(dt, stick) {
+    this.elapsed += dt
+    for (const a of this.players) if (a.stroke) a.stroke.age += dt
+    if (this.phase === 'point') {
+      if (this.elapsed > 1.55) this.reset()
+      return
+    }
+    if (this.phase === 'serve') {
+      if (this.server && this.elapsed > 1.18) this.ai()
+      return
+    }
+    if (this.phase !== 'live') return
+    this.time += dt
+    this.move(0, dt, stick)
+    this.move(1, dt)
+    this.ball = sample(this.flight, this.time)
+    if (this.canHit()) {
+      if (this.receiver && this.time >= Math.max(this.reaction, this.beat) && this.flight.in) {
+        this.ai()
+        return
+      }
+      if (
+        !this.receiver &&
+        this.buffer &&
+        this.time - this.buffer.at < 0.64 &&
+        this.time >= this.beat - 0.038
+      ) {
+        this.hit(0, this.buffer)
+        return
+      }
+    }
+    if (this.time >= this.flight.duration) {
+      this.server = this.flight.in ? 1 - this.receiver : this.receiver
+      this.score[this.server]++
+      this.phase = this.score[this.server] === 11 ? 'over' : 'point'
+      this.elapsed = 0
+      this.reason = this.flight.net ? '下网' : !this.flight.in ? '出界' : '落地'
+      this.events.push({
+        id: this.server ? 'miss' : 'good',
+        applause: this.phase === 'over' || this.rally >= 6,
+      })
+    }
+  }
+}

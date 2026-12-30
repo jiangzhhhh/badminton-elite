@@ -55,6 +55,12 @@ export function sound() {
       tone(1193, 972, 0.13, hard * 0.29)
       tone(2400, 2210, 0.08, 0.147 * hard, 0.001)
       tone(978, 897, 0.25, 0.068 * hard, 0.049)
+    } else if (id === 'applause') {
+      hush(980, 1450, 0.42, 0.2, 0.12)
+      for (let i = 0; i < 24; i++) {
+        const at = i * 0.031 + Math.random() * 0.028
+        tone(900 + Math.random() * 550, 270, 0.05, 0.06 * (1 - i / 27), at, 'triangle')
+      }
     } else if (id === 'plant') {
       tone(114, 65, 0.08, 0.13)
       hush(820, 395, 0.095, 0.19)

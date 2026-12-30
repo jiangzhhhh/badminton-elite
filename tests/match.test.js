@@ -1,0 +1,62 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Match, gesture, delivery } from '../src/core/match.js'
+import { matchPose } from '../src/arena/matchPose.js'
+import { V } from '../src/core/math.js'
+
+test('serve diagonal changes with score and side, long and short serves clear net', () => {
+  for (const i of [0, 1])
+    for (const score of [0, 1])
+      for (const hold of [0, 0.65]) {
+        const g = new Match(() => 0.5)
+        g.server = i
+        g.score[i] = score
+        g.reset()
+        const z = g.ball.p.z
+        g.hit(i, gesture(0, 0, hold))
+        assert.ok(g.flight.in)
+        assert.ok(z * g.flight.land.p.z < 0)
+        const depth = Math.abs(g.flight.land.p.x)
+        assert.ok(hold ? depth > 1.98 && depth < 3 : depth > 5)
+      }
+})
+test('direction, hold time, and charging affect placement and speed', () => {
+  assert.equal(gesture(-90, -50, 0).side, -1)
+  assert.equal(gesture(0, -50, 0).type, 'clear')
+  assert.equal(gesture(80, 50, 0.7).type, 'smash')
+  assert.equal(gesture(0, 0, 0.6).type, 'drop')
+  assert.equal(gesture(0, 0, 0.1).type, 'drive')
+  const shot = (q) => delivery(V(-2.6, 2.52, 0), V(4, 0.022, 1), 'smash', q)
+  assert.ok(shot(1).duration < shot(0).duration)
+})
+test('manual movement overrides recovery, and no input eventually loses exactly eleven rallies', () => {
+  const g = new Match(() => 0.5)
+  g.input(gesture(0, 0, 0))
+  for (let j = 0; j < 40; j++) g.step(1 / 120, V(0, 0, -1))
+  assert.ok(g.players[0].p.z < 0)
+  for (let j = 0; j < 11000; j++) g.step(1 / 120)
+  assert.deepEqual(g.score, [0, 11])
+  assert.equal(g.phase, 'over')
+})
+test('continuous play can go both ways, a winner serves, and all poses remain finite', () => {
+  let seed = 30
+  const g = new Match(() => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296)
+  let longest = 0,
+    points = 0
+  for (let j = 0; j < 60000 && g.phase !== 'over'; j++) {
+    if (g.phase === 'serve' || (!g.receiver && !g.buffer && g.time > g.beat - 0.3))
+      g.input(gesture(g.players[1].p.z > 0 ? -80 : 80, 55, 0.4))
+    const prev = g.phase
+    g.step(1 / 90)
+    if (prev === 'live' && g.phase !== 'live') {
+      points++
+      assert.equal(g.server, g.flight.in ? 1 - g.receiver : g.receiver)
+    }
+    longest = Math.max(longest, g.rally)
+    if (j % 7 === 0) for (const i of [0, 1]) assert.ok(Number.isFinite(matchPose(g, i, false).bat.p.length()))
+  }
+  assert.equal(g.phase, 'over')
+  assert.equal(Math.max(...g.score), 11)
+  assert.equal(g.score[0] + g.score[1], points)
+  assert.ok(longest >= 3 && g.score[0] > 0)
+})

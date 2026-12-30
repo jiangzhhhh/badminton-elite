@@ -1,10 +1,27 @@
 # AERIS 羽境
 
-**[进入正手高远球实验室](https://jiangzhhhh.github.io/badminton-elite/?v=3.2.0)**　·　[自由对练](https://jiangzhhhh.github.io/badminton-elite/?mode=rally&v=3.2.0)　·　[正手发球](https://jiangzhhhh.github.io/badminton-elite/?mode=serve&v=3.2.0)　·　[下载离线版](https://jiangzhhhh.github.io/badminton-elite/releases/3.2.0/AERIS-3.2.0.zip)
+## 4.0.0 · 街机羽毛球
+
+[开始比赛](https://jiangzhhhh.github.io/badminton-elite/?v=4.0.0) · [离线版](https://jiangzhhhh.github.io/badminton-elite/releases/4.0.0/AERIS-4.0.0.zip)
+
+横屏打开就是一场单打，先拿 11 分获胜。看准对手的位置，把球打向空当。
+
+- 轻点右侧发高球，长按松开发短球。
+- 左侧拖动跑位，松开由角色自动补位。
+- 右侧轻点平抽，长按松手轻吊，上滑高远，下滑扣杀。斜滑控制方向，按住时绿色圆圈显示瞄准位置。低球会自动改用平抽或挑球。
+- 金色圈提示来球落点。挥拍按钮亮起时松手击球。暂停后可以查看操作或重新开始。
+
+保留旧版的 [动作实验室](https://jiangzhhhh.github.io/badminton-elite/?mode=coach&v=4.0.0) 和 [快照编辑器](https://jiangzhhhh.github.io/badminton-elite/?mode=studio&v=4.0.0)。
+
+![AERIS 街机羽毛球横屏比赛](media/match.jpg)
+
+## 旧版训练入口
+
+**[进入正手高远球实验室](https://jiangzhhhh.github.io/badminton-elite/?mode=coach&v=4.0.0)**　·　[自由对练](https://jiangzhhhh.github.io/badminton-elite/?mode=rally&v=3.2.0)　·　[正手发球](https://jiangzhhhh.github.io/badminton-elite/?mode=serve&v=3.2.0)　·　[下载离线版](https://jiangzhhhh.github.io/badminton-elite/releases/3.2.0/AERIS-3.2.0.zip)
 
 ## 3.2.0 · 跟着运动员做实验
 
-默认打开正手高远球。先看完整示范，或点「直接试试」停在顶肘。点「试一试」选择少倒拍、提前伸肘、减少转体或提早起跳。每次从相同的示范动作出发，来球保持一致。
+进入动作实验室后，先看完整示范，或点「直接试试」停在顶肘。点「试一试」选择少倒拍、提前伸肘、减少转体或提早起跳。每次从相同的示范动作出发，来球保持一致。
 
 ![修改倒拍后，蓝色示范轨迹与绿色预测落点的对照](media/coach.jpg)
 
@@ -117,6 +134,7 @@ npm run dev
 ```sh
 python3 -m pip install playwright
 # 如果系统未安装 Chromium，请运行 python3 -m playwright install chromium
+python3 qa/match.py
 python3 qa/coach.py
 python3 qa/studio.py
 python3 qa/touch.py --size 1194x834 --suite all
