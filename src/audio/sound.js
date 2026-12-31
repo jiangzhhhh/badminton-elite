@@ -1,3 +1,4 @@
+import { shoeSample } from './shoes.js'
 import { impactSample } from './impact.js'
 
 // Synthesis only. Audio starts after a user gesture, including on iOS Safari.
@@ -5,6 +6,23 @@ export function sound() {
   let ctx, master, noise
   let enabled = true
   const impacts = new Map()
+  const smashes = new Map()
+  const shoes = new Map()
+  function playSample(cache, key, generate, rate, volume) {
+    if (!cache.has(key)) {
+      const waveform = generate(ctx.sampleRate, key / 8)
+      const buffer = ctx.createBuffer(1, waveform.length, ctx.sampleRate)
+      buffer.getChannelData(0).set(waveform)
+      cache.set(key, buffer)
+    }
+    const src = ctx.createBufferSource()
+    const level = ctx.createGain()
+    src.buffer = cache.get(key)
+    src.playbackRate.value = rate
+    level.gain.value = volume
+    src.connect(level).connect(master)
+    src.start()
+  }
   function unlock() {
     if (!enabled || !window.AudioContext) return
     if (!ctx) {
@@ -53,20 +71,15 @@ export function sound() {
     if (!ctx || !enabled || ctx.state !== 'running') return
     if (id === 'hit' || id === 'opponent') {
       const strength = data?.impact ?? 0.5
-      const key = Math.round(strength * 8)
-      if (!impacts.has(key)) {
-        const waveform = impactSample(ctx.sampleRate, key / 8)
-        const buffer = ctx.createBuffer(1, waveform.length, ctx.sampleRate)
-        buffer.getChannelData(0).set(waveform)
-        impacts.set(key, buffer)
-      }
-      const src = ctx.createBufferSource()
-      const level = ctx.createGain()
-      src.buffer = impacts.get(key)
-      src.playbackRate.value = 0.96 + 0.06 * (data?.quality ?? 0.8)
-      level.gain.value = (id === 'hit' ? 1 : 0.72) * (0.96 + strength * 0.72)
-      src.connect(level).connect(master)
-      src.start()
+      const rate = 0.96 + 0.06 * (data?.quality ?? 0.8)
+      const volume = (id === 'hit' ? 1 : 0.72) * (0.96 + strength * 0.72)
+      const smash = data?.type === 'smash'
+      playSample(smash ? smashes : impacts, Math.round(strength * 8),
+        (hz, power) => impactSample(hz, power, smash), rate, volume)
+    } else if (id === 'shoe') {
+      const rate = 1 + 0.09 * Math.sin(data.step * 2.4) - (data.opponent ? 0.12 : 0)
+      const volume = (0.22 + 0.28 * data.pressure) * (data.opponent ? 0.62 : 1)
+      playSample(shoes, Math.round(data.pressure * 8), shoeSample, rate, volume)
     } else if (id === 'applause') {
       hush(980, 1450, 0.42, 0.2, 0.12)
       for (let i = 0; i < 24; i++) {

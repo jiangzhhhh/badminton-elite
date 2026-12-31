@@ -1,3 +1,4 @@
+import { backhand } from './ability.js'
 import { V, clamp, smooth, mix, lerp, yawR } from './math.js'
 import { trunk, rig, SHAFT, UPPER, LOWER, LONG, WIDE } from './rig.js'
 import { THIGH, SHIN, HIPS } from './movement.js'
@@ -140,7 +141,7 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   const target = serving ? localPoint(i, game.ball.p) : (m.point ?? pos)
   const t = m.age,
     high = m.style === 'overhead'
-  const side = high || serving || target.z > pos.z - 0.14 ? 1 : -1
+  const side = backhand(m.style, target.z - pos.z) ? -1 : 1
   const shot = m.plan ? (m.plan.command ?? game.buffer)?.type : m.shot
   const stroke = high ? overhead(t, shot, m) : compact(m.style, t, side, shot)
   const swing = m.strike

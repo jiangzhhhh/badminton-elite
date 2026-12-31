@@ -216,3 +216,20 @@ export function orbitView(game, aspect, ui) {
   const primary = director(game, aspect, 3)
   return betweenViews(primary, director(game, aspect, q < 1 ? 1 : 2), Math.abs(q - 1))
 }
+
+// Fixed match cameras keep court picking stable while the shuttle is moving.
+// The near plane excludes the roof truss for views above the hall.
+export const matchViews = ['底线', '斜侧', '边线', '俯视']
+
+export function matchCamera(view, aspect) {
+  switch (view) {
+    case '斜侧':
+      return { eye: V(-8, 6, 9), yaw: 0.62, down: 0.49, focus: Math.min(0.85, aspect * 0.62) }
+    case '边线':
+      return { eye: V(0, 6.2, 10.5), yaw: 0, down: 0.37, focus: Math.min(1.13, aspect * 0.63) }
+    case '俯视':
+      return { eye: V(0, 18, 0), near: 11.2, yaw: 0, down: Math.PI / 2, focus: Math.min(2.05, aspect * 1.06) }
+    default:
+      return { eye: V(-11, 9, 0), near: 4.6, yaw: Math.PI / 2, down: 0.767, focus: Math.min(1.04, aspect * 1.42) }
+  }
+}

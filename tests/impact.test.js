@@ -48,3 +48,17 @@ test('the impact sound decays and stronger shots have more energy at common audi
     assert.ok(energy(hard.slice(-1000)) < energy(hard.slice(0, 1000)) * 0.001)
   }
 })
+
+test('smashes add a short explosive body without clipping or losing impact dynamics', () => {
+  const energy = s => s.reduce((sum, v) => sum + v * v, 0)
+  for (const rate of [44100, 48000]) {
+    const normal = impactSample(rate, 1)
+    const smash = impactSample(rate, 1, true)
+    const body = s => energy(s.slice(rate * 0.01, rate * 0.055))
+    assert.ok(smash.every(v => Number.isFinite(v) && Math.abs(v) < 1))
+    assert.ok(body(smash) > 3 * body(normal))
+    assert.ok(body(smash) > body(impactSample(rate, 0.25, true)))
+    assert.ok(energy(smash.slice(rate * 0.2)) < body(smash) * 0.001)
+    assert.equal(Math.abs(smash.at(-1)), 0)
+  }
+})

@@ -1,12 +1,14 @@
+import { shoeSounds } from '../audio/shoes.js'
 import { corkDirection } from '../core/strike.js'
-import { V, clamp } from '../core/math.js'
-import { sample } from '../core/flight.js'
+import { V } from '../core/math.js'
+import { matchCamera, matchViews } from '../arena/camera.js'
 import { Match, names } from '../core/match.js'
 import { pickLanding, placement, targetArea } from '../core/placement.js'
 import { matchPose } from '../arena/matchPose.js'
-import { Paint, ice, lime, white, ink, fire } from './paint.js'
+import { Paint, ice, lime, white, fire } from './paint.js'
 
 export function arcade(canvas, c, engine, audio) {
+  const footsteps = shoeSounds(audio.emit)
   const p = new Paint(c),
     project = engine.glass.project
   let g = new Match(),
@@ -23,9 +25,13 @@ export function arcade(canvas, c, engine, audio) {
     clock = 0
   let notice = '',
     until = 0,
-    flash = -1,
-    impactPoint
+    lastImpact = -1,
+    view = matchViews[0],
+    right,
+    camera
   try {
+    const saved = localStorage.getItem('aeris.view')
+    if (matchViews.includes(saved)) view = saved
     sound = localStorage.getItem('aeris.sound') !== 'off'
   } catch {}
   const resize = () => {
@@ -33,6 +39,8 @@ export function arcade(canvas, c, engine, audio) {
     h = canvas.clientHeight
     if (!w || !h) return
     const css = getComputedStyle(canvas)
+    camera = matchCamera(view, w / h)
+    right = w - (parseFloat(css.getPropertyValue('--safe-right')) || 0)
     top = parseFloat(css.getPropertyValue('--safe-top')) || 0
     bottom = h - (parseFloat(css.getPropertyValue('--safe-bottom')) || 0)
     u = Math.min(w / 850, h / 660, 1.42)
@@ -79,6 +87,14 @@ export function arcade(canvas, c, engine, audio) {
     if (e.button !== 0) return
     if (paused) return pause()
     if (g.phase === 'over') return reset()
+    if (p.pick(e.clientX, e.clientY)?.id === 'camera') {
+      view = matchViews[(matchViews.indexOf(view) + 1) % matchViews.length]
+      camera = matchCamera(view, w / h)
+      try {
+        localStorage.setItem('aeris.view', view)
+      } catch {}
+      return
+    }
     if ((!serving() || g.buffer) && !receiving()) return
     canvas.setPointerCapture(e.pointerId)
     pointer = e.pointerId
@@ -155,13 +171,6 @@ export function arcade(canvas, c, engine, audio) {
     }
   }
   function scene() {
-    const camera = {
-      eye: V(-11, 9, 0),
-      near: 4.6, // Clip the overhead lighting truss in this elevated view.
-      yaw: Math.PI / 2,
-      down: 0.767,
-      focus: Math.min(1.04, (w / h) * 1.42),
-    }
     const image = engine.draw({
       camera,
       left: matchPose(g, 0, false),
@@ -178,10 +187,6 @@ export function arcade(canvas, c, engine, audio) {
     if (live) {
       const f = g.flight
       ring(f.land.p, 0.3, receive ? '#ffda76' : white, '#ffffff25')
-      const trail = []
-      for (let j = 10; j >= 0; j--) trail.push(project(sample(f, g.time - j * 0.012).p))
-      p.line(trail, '#fff18988', 4 * u)
-      p.line(trail, white, 1.6 * u)
     }
     ring(g.players[0].p, 0.5, g.canHit() && receive ? lime : ice, '#68faff16')
     const selected = preview ?? g.buffer
@@ -194,16 +199,7 @@ export function arcade(canvas, c, engine, audio) {
       p.box(x - 35 * u, ly - 13 * u, 70 * u, 26 * u, 13 * u, '#071929ee')
       center(label, x, ly, 14, lime)
     }
-    const [bx, by] = project(g.ball.p)
-    p.glow(bx, by, 23 * u, '#ffe16a', 0.55)
-    p.circle(bx, by, 4.8 * u, '#fffbd1', '#ffd453', 1.5 * u)
-    if (clock - flash < 0.22) {
-      const t = (clock - flash) / 0.22
-      c.globalAlpha = 1 - t
-      const [x, y] = project(impactPoint)
-      p.circle(x, y, (8 + 28 * t) * u, null, lime, 2 * u)
-      c.globalAlpha = 1
-    }
+    const [, by] = project(g.ball.p)
     p.gradient(0, top + 123 * u, '#03101be6', '#04152500')
     p.gradient(bottom - 145 * u, h, '#03101b00', '#03101bb0')
     const y = top + 41 * u
@@ -221,7 +217,7 @@ export function arcade(canvas, c, engine, audio) {
     }
     center('·', w / 2, y, 22)
     c.globalAlpha = 1
-    if (by < top + 80 * u && live) p.circle(bx, Math.max(9 * u, by), 5 * u, '#fffbd1', '#ffd453', 1.5 * u)
+
     if (paused || g.phase === 'over') {
       const over = g.phase === 'over'
       p.box(0, 0, w, h, 0, '#02101fc9')
@@ -229,6 +225,9 @@ export function arcade(canvas, c, engine, audio) {
       center(over ? '轻点再来一局' : '轻点继续比赛', w / 2, h / 2 + 24 * u, 17)
       return
     }
+    const cameraX = right - 73 * u
+    p.button('camera', cameraX, y, 100, view, 'camera', 'plain', 44)
+    if (u < 1) p.zone('camera', cameraX, y, 100 * u, 44)
     if (g.phase === 'point') {
       const title = g.server ? '对手得分' : '你得分'
       p.box(w / 2 - 133 * u, h * 0.39 - 50 * u, 266 * u, 100 * u, 23 * u, '#071929ec')
@@ -265,9 +264,12 @@ export function arcade(canvas, c, engine, audio) {
       clock += dt
       const slow = preview && receiving() ? 0.24 : 1
       // Stop on either hit and show the solved impact before release.
-      if (clock - flash >= 0.032) {
-        for (let left = dt; left > 0 && !g.events.length; left -= 1 / 120)
-          g.step(Math.min(left, 1 / 120) * g.pace * slow)
+      if (clock - lastImpact >= 0.032) {
+        for (let left = dt; left > 0 && !g.events.length; left -= 1 / 120) {
+          const step = Math.min(left, 1 / 120) * g.pace * slow
+          g.step(step)
+          footsteps(g, step)
+        }
       }
       for (const event of g.events.splice(0)) {
         audio.emit(event.id, event)
@@ -275,11 +277,9 @@ export function arcade(canvas, c, engine, audio) {
         clear()
         until = 0
         if (event.id === 'hit' || event.id === 'opponent') {
-          flash = clock
-          impactPoint = g.ball.p.clone()
+          lastImpact = clock
           if (event.id === 'hit') notify(names[event.type], 0.4)
         }
-        if (event.type === 'smash') audio.emit('swish')
       }
     }
     scene()

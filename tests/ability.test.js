@@ -1,0 +1,101 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Match } from '../src/core/match.js'
+import { executeSwing, exertion } from '../src/core/ability.js'
+import { V } from '../src/core/math.js'
+import { feed } from './feed.js'
+
+const request = { normal: V(1, 0.25, 0).normalize(), speed: 22 }
+
+function ready(profile) {
+  const a = new Match(() => 0.5, [profile]).players[0]
+  a.motion.style = 'flat'
+  a.motion.load = 1
+  a.p.set(0, 0, 0)
+  return a
+}
+
+test('the contact side limits power, not soft blocks or round-the-head forehands', () => {
+  const a = ready()
+  const left = V(0.52, 1.6, -0.35)
+  const right = V(0.52, 1.6, 0.35)
+  const fore = executeSwing(request, a, right, 1)
+  const back = executeSwing(request, a, left, 1)
+  assert.ok(back.backhand && !fore.backhand && back.speed < fore.speed)
+  assert.equal(executeSwing({ ...request, speed: 3 }, a, left, 1).speed, 3)
+  a.motion.style = 'overhead'
+  assert.equal(executeSwing(request, a, left, 1).speed, fore.speed)
+})
+
+test('only changing backhand strength changes the outgoing speed and depth on the same real feed', () => {
+  const drive = (profile) => {
+    const game = new Match(() => 0.5, [profile])
+    game.phase = 'live'
+    game.time = 0
+    game.players[0].p.set(-3.6, 0, 0)
+    game.ball.p = V(3.5, 2.2, 0)
+    feed(game, { type: 'drive', side: -1, charge: 0.65 })
+    game.input({ type: 'clear', charge: 0.65, target: V(6.4, 0.022, 1) })
+    for (let k = 0; k < 300 && !game.receiver; k++) game.step(1 / 120)
+    assert.equal(game.rally, 2)
+    assert.ok(game.players[0].motion.strike.backhand && game.flight.in)
+    return game.flight
+  }
+  const normal = drive()
+  const trained = drive({ backhandPower: 1 })
+  assert.deepEqual(normal.pts[0].p, trained.pts[0].p)
+  assert.ok(trained.pts[0].v.length() > normal.pts[0].v.length())
+  assert.ok(trained.land.p.x > normal.land.p.x + 0.5)
+  assert.deepEqual(normal.land.p, drive({ forehandPower: 1.25 }).land.p)
+})
+
+test('braking carries the face sideways until balanced, with consistent local coordinates on both ends', () => {
+  const point = V(0.5, 1.5, 0.3)
+  const a = ready()
+  a.momentum.z = 3.5
+  const rushed = executeSwing(request, a, point, 1)
+  a.momentum.z *= -1
+  assert.deepEqual(executeSwing(request, a, point, -1), rushed)
+  a.ability.control = 1.4
+  assert.ok(executeSwing(request, a, point, -1).stability > rushed.stability)
+  exertion(a, 0.4)
+  const settled = executeSwing(request, a, point, -1)
+  assert.ok(settled.speed > rushed.speed)
+  assert.ok(rushed.normal.z > 0 && settled.normal.z === 0)
+  a.motion.load = 0.4
+  assert.ok(executeSwing(request, a, point, -1).stability < settled.stability)
+})
+
+test('fatigue responds to endurance, resting and point resets, while profiles persist', () => {
+  const g = new Match(() => 0.5, [{ endurance: 1.5, runSpeed: 5 }])
+  const [a, b] = g.players
+  for (const player of g.players) {
+    player.vel.x = player.ability.runSpeed
+    exertion(player, 6)
+    player.vel.x = 0
+  }
+  assert.ok(a.fatigue < b.fatigue)
+  const tired = a.fatigue
+  exertion(a, 1)
+  assert.ok(a.fatigue < tired)
+  g.reset()
+  assert.equal(a.fatigue, 0)
+  assert.equal(a.ability.runSpeed, 5)
+  assert.equal(b.ability.endurance, 1)
+})
+
+test('per-player acceleration and sprint speed affect actual pursuit', () => {
+  function chase(profile) {
+    const g = new Match(() => 0.5, [profile])
+    g.phase = 'live'
+    g.time = 0.5
+    g.receiver = 0
+    g.goal = V(-6.5, 0, -2.5)
+    const a = g.players[0]
+    const start = a.p.clone()
+    for (let n = 0; n < 60; n++) g.move(0, 1 / 120)
+    return start.distanceTo(a.p)
+  }
+  assert.ok(chase({ acceleration: 12 }) < chase({ acceleration: 25 }))
+  assert.ok(chase({ runSpeed: 3 }) < chase({ runSpeed: 5 }))
+})

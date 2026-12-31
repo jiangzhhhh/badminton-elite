@@ -1,3 +1,4 @@
+import { abilities, executeSwing, exertion } from './ability.js'
 import { localPoint, readyMotion, planReception, strikeMotion, updateMotion } from './technique.js'
 import { matchPose, onStrings } from './matchPose.js'
 import { ANKLE } from './movement.js'
@@ -58,11 +59,11 @@ function returnType(type, height) {
 }
 
 const sign = (i) => (i ? -1 : 1)
-const player = () => ({ p: V(), vel: V(), motion: null })
+const player = (i, profile) => ({ p: V(), vel: V(), momentum: V(), motion: null, ability: abilities(i, profile) })
 export class Match {
-  constructor(random = Math.random) {
+  constructor(random = Math.random, profiles = []) {
     this.random = random
-    this.players = [player(), player()]
+    this.players = [player(0, profiles[0]), player(1, profiles[1])]
     this.score = [0, 0]
     this.server = 0
     this.events = []
@@ -80,6 +81,8 @@ export class Match {
     this.players.forEach((a, i) => {
       a.p.set(-sign(i) * (i === this.server ? 3.45 : 4.06), 0, sign(i) * side * 0.96)
       a.vel.set(0, 0, 0)
+      a.momentum.set(0, 0, 0)
+      a.fatigue = 0
       a.motion = readyMotion(i, a, i === this.server)
     })
     this.ball = {
@@ -131,7 +134,18 @@ export class Match {
     end.x *= sign(i)
     // Inverse flight is only a request to the motion controller.
     const desired = delivery(p, end, type, 0.6 + 0.4 * cmd.charge).pts[0].v
-    m.strike = planSwing(localPoint(i, v), localPoint(i, desired))
+    const request = planSwing(localPoint(i, v), localPoint(i, desired))
+    if (service) m.strike = request
+    else {
+      m.plan.request = request
+      this.updateSwing(i)
+    }
+  }
+  updateSwing(i) {
+    const a = this.players[i], m = a.motion
+    if (!m.plan?.request) return
+    const point = this.time >= this.contactAt ? localPoint(i, this.ball.p) : m.plan.point
+    m.strike = executeSwing(m.plan.request, a, point, sign(i))
   }
   hit(i, cmd) {
     const a = this.players[i], p = this.ball.p
@@ -146,6 +160,7 @@ export class Match {
             0.22 * Math.abs(this.time - this.beat)
         )
     const type = service ? 'serve' : returnType(cmd.type, p.y)
+    if (!service && !a.motion.plan) return
     if (!a.motion.strike) this.prepare(i, cmd)
     const candidate = { motion: { ...a.motion } }
     strikeMotion(candidate, i, p, type)
@@ -157,7 +172,9 @@ export class Match {
     const velocity = posed.bat.p.clone().sub(prior.bat.p).multiplyScalar(1 / dt)
     const out = rebound(localPoint(i, this.ball.v), posed.bat.n, velocity)
     if (!out || out.x <= 0) return
-    this.startFlight(i, type, quality, fly(p, localPoint(i, out)))
+    const swing = a.motion.strike
+    if (!service) a.fatigue = clamp(a.fatigue + 0.065 * (swing.speed / 30) ** 2 / a.ability.endurance)
+    this.startFlight(i, type, quality * (swing.stability ?? 1), fly(p, localPoint(i, out)))
   }
   startFlight(i, type, quality, flight) {
     const s = sign(i), a = this.players[i], p = this.ball.p
@@ -176,7 +193,7 @@ export class Match {
       bestTime = 0
     const runner = this.players[this.receiver]
     const delay = i ? 0.095 : this.reaction,
-      speed = i ? 4.62 : 3.54
+      speed = runner.ability.runSpeed
     for (const q of f.pts) {
       if (q.t < this.beat || s * q.p.x < 0.38 || q.p.y < 0.36 || q.p.y > 2.5) continue
       const dx = q.p.x + s * 0.55 - runner.p.x,
@@ -237,11 +254,11 @@ export class Match {
       v = (chasing ? this.goal.clone() : V(-sign(i) * 3.6, 0, 0)).sub(a.p)
       const distance = v.length()
       const aligned = manual ? clamp(stick.dot(v) / Math.max(distance, 0.01)) : 0
-      const speed = chasing ? (i ? 3.54 : 4.62 + aligned * 1.23) : 2.85
+      const speed = chasing ? a.ability.runSpeed + aligned * 1.23 : Math.min(2.85, a.ability.runSpeed)
       if (manual) {
         // Spend spare travel time on steering. Fade the detour before the
         // plant so even a reversed stick won't pull a timed shot off course.
-        const spare = this.contactAt - this.time - distance / 4.62
+        const spare = this.contactAt - this.time - distance / a.ability.runSpeed
         const bias = smooth(spare, 0.19, 0.64) * (1 - aligned)
         v.addScaledVector(stick, bias * Math.min(1.5, 0.45 + distance * 0.64))
       }
@@ -264,7 +281,7 @@ export class Match {
       for (const foot of m.feet) {
         if (foot.y <= ANKLE + 0.002) leverage = Math.max(leverage, hip.clone().sub(foot).dot(direction))
       }
-      const acceleration = m.hop ? 0 : 21 + 12 * clamp(leverage / 0.42)
+      const acceleration = m.hop ? 0 : a.ability.acceleration + 12 * clamp(leverage / 0.42)
       a.vel.add(impulse.clampLength(0, dt * acceleration))
     }
     a.p.addScaledVector(a.vel, dt)
@@ -340,7 +357,11 @@ export class Match {
       plan.command = this.aiCommand()
       this.prepare(1, plan.command)
     }
-    for (const i of [0, 1]) updateMotion(this, i, dt)
+    for (const i of [0, 1]) {
+      updateMotion(this, i, dt)
+      exertion(this.players[i], dt)
+    }
+    this.updateSwing(this.receiver)
     const rally = this.rally
     if (this.canHit()) {
       if (this.receiver && this.time >= Math.max(this.reaction, this.beat) && this.flight.in) {

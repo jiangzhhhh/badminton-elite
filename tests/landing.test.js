@@ -1,27 +1,30 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { lens } from '../src/arena/camera.js'
+import { lens, matchCamera, matchViews } from '../src/arena/camera.js'
 import { V } from '../src/core/math.js'
 import { Match } from '../src/core/match.js'
 import { pickLanding, placement, targetArea } from '../src/core/placement.js'
 
-function view(w, h) {
+function view(w, h, name = '底线') {
   const glass = lens()
   glass.resize(w, h)
-  glass.set({ eye: V(-11, 9, 0), near: 4.6, yaw: Math.PI / 2, down: 0.767, focus: Math.min(1.04, w / h * 1.42) })
+  glass.set(matchCamera(name, w / h))
   return glass
 }
 
 test('taps project to the same metres at both ends of the far court across viewports', () => {
   for (const [w, h] of [[1194, 834], [1366, 1024], [844, 390], [390, 844]]) {
-    const glass = view(w, h)
-    for (const x of [0.5, 1.95, 3.5, 6.55]) for (const z of [-2.4, 0, 2.4]) {
-      const [px, py] = glass.project(V(x, 0, z))
-      assert.ok(px > 0 && px < w && py > 0 && py < h)
-      const target = pickLanding(glass, px, py, targetArea(false), 12)
-      assert.ok(target.distanceTo(V(x, 0.022, z)) < 1e-6)
+    for (const name of matchViews) {
+      const glass = view(w, h, name)
+      for (const x of [0.5, 1.95, 3.5, 6.55]) for (const z of [-2.4, 0, 2.4]) {
+        const [px, py] = glass.project(V(x, 0, z))
+        assert.ok(px > 0 && px < w && py > 0 && py < h)
+        const target = pickLanding(glass, px, py, targetArea(false), 12)
+        assert.ok(target.distanceTo(V(x, 0.022, z)) < 1e-6)
+      }
+      const [x, y] = glass.project(V(-4, 0, 0))
+      assert.equal(pickLanding(glass, x, y, targetArea(false), 12), null)
     }
-    assert.equal(pickLanding(glass, w / 2, h * 0.8, targetArea(false), 12), null)
   }
 })
 

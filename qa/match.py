@@ -17,11 +17,16 @@ with sync_playwright() as pw:
         page.add_init_script('Math.random=()=>0.37')
         page.add_init_script("""
           window.impacts = []
+          window.shoes = []
           const start = AudioBufferSourceNode.prototype.start
           AudioBufferSourceNode.prototype.start = function(...args) {
             if (this.buffer && Math.abs(this.buffer.duration - 0.32) < 0.001) {
               const signal = this.buffer.getChannelData(0)
               impacts.push(signal.some(v => Math.abs(v) > 0.1) && this.context.state === 'running')
+            }
+            if (this.buffer && Math.abs(this.buffer.duration - 0.18) < 0.001) {
+              const signal = this.buffer.getChannelData(0)
+              shoes.push(signal.some(v => Math.abs(v) > 0.02) && this.context.state === 'running')
             }
             return start.apply(this, args)
           }
@@ -47,6 +52,7 @@ with sync_playwright() as pw:
         wait('已暂停')
         tap(597, 420)
         wait('点击对角区发球')
+        assert page.evaluate("shoes") == []
         tap(530, 195)
         wait('发球')
         wait('点击对方半场回球')
@@ -59,5 +65,7 @@ with sync_playwright() as pw:
         page.wait_for_function("()=>drawing.has('高远') && !drawing.has('已瞄准 · 可改点')", timeout=90000)
         assert not errors, errors
         assert page.evaluate("impacts") == [True, True, True]
+        steps = page.evaluate("shoes")
+        assert len(steps) >= 2 and all(steps), steps
         page.close()
     browser.close()
