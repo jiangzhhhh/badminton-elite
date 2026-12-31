@@ -2,7 +2,7 @@ import { localPoint, readyMotion, planReception, strikeMotion, updateMotion } fr
 import { matchPose, onStrings } from './matchPose.js'
 import { ANKLE } from './movement.js'
 import { V, clamp, smooth } from './math.js'
-import { netSwing, rebound } from './netStrike.js'
+import { planSwing, rebound } from './strike.js'
 import { aim, fly, sample, descend } from './flight.js'
 
 export const names = {
@@ -51,6 +51,12 @@ export function delivery(p, end, type, power) {
   }
   return f
 }
+function returnType(type, height) {
+  if (height < 1.12 && type !== 'drop') return 'lift'
+  if (height < 1.88 && type === 'smash') return 'drive'
+  return type
+}
+
 const sign = (i) => (i ? -1 : 1)
 const player = () => ({ p: V(), vel: V(), motion: null })
 export class Match {
@@ -96,38 +102,40 @@ export class Match {
     if (this.phase !== 'serve' || this.server || this.buffer) return
     this.buffer = cmd
     this.serveAt = this.elapsed + 0.17
+    this.prepare(0, cmd)
   }
   input(cmd) {
     if (this.phase === 'serve' && !this.server) this.hit(0, cmd)
     else if (this.swingOpen || (cmd.target && this.phase === 'live' && !this.receiver && this.flight.over)) {
       this.buffer = { ...cmd }
       const m = this.players[0].motion
-      this.prepareNet(0, cmd)
       // With enough preparation, intercept a descending clear higher on the
       // same trajectory. Late gestures still get the ordinary contact window.
       if (m.plan?.style === 'overhead' && this.beat - this.time > 0.34 && !m.takeoff) {
         const early = descend(this.flight, 2.58).t
-        this.contactAt =
-          cmd.type === 'smash' ? clamp(early, this.beat - 0.108, this.beat - 0.038) : this.beat - 0.038
+        // Let a soft drop descend into reach of the open racket face.
+        this.contactAt = cmd.type === 'drop' ? this.beat : this.beat - 0.038
+        if (cmd.type === 'smash') this.contactAt = clamp(early, this.beat - 0.108, this.contactAt)
         m.plan.point = sample(this.flight, this.contactAt).p.clone()
       }
+      this.prepare(0, cmd)
     }
   }
-  prepareNet(i, cmd) {
+  prepare(i, cmd) {
     const m = this.players[i].motion
-    if (m.plan?.style !== 'net') return
-    const { p, v } = sample(this.flight, this.contactAt)
-    const end = targetFor(cmd, false, p.z)
+    const service = this.phase === 'serve'
+    const { p, v } = service ? this.ball : sample(this.flight, Math.max(this.time, this.contactAt))
+    const type = service ? (cmd.type === 'drop' ? 'drop' : 'serve')
+      : returnType(cmd.type, p.y)
+    const end = targetFor({ ...cmd, type }, service, p.z)
     end.x *= sign(i)
-    const shot = delivery(p, end, cmd.type, 0.6 + 0.4 * cmd.charge)
-    m.netStroke = netSwing(localPoint(i, v), localPoint(i, shot.pts[0].v))
+    // Inverse flight is only a request to the motion controller.
+    const desired = delivery(p, end, type, 0.6 + 0.4 * cmd.charge).pts[0].v
+    m.strike = planSwing(localPoint(i, v), localPoint(i, desired))
   }
   hit(i, cmd) {
-    const a = this.players[i],
-      s = sign(i),
-      p = this.ball.p
-    const service = this.phase === 'serve',
-      r = this.random
+    const a = this.players[i], p = this.ball.p
+    const service = this.phase === 'serve'
     const reach = a.p.distanceTo(V(p.x, 0, p.z))
     const quality = service
       ? 1
@@ -137,40 +145,29 @@ export class Match {
             0.5 * Math.max(0, 1.35 - p.y) -
             0.22 * Math.abs(this.time - this.beat)
         )
-    let type = service ? 'serve' : cmd.type
-    if (!service && p.y < 1.12 && type !== 'drop') type = 'lift'
-    else if (type === 'smash' && p.y < 1.88) type = 'drive'
-    // A late or wide arrival can pass the running-distance check without
-    // reaching the strings. Try the solved contact pose before changing flight.
-    let launch
-    if (a.motion.plan || (service && i === this.server)) {
-      const candidate = { motion: { ...a.motion } }
-      strikeMotion(candidate, i, p, type)
-      const posed = matchPose(this, i, false, candidate.motion)
-      if (!onStrings(posed.bat, candidate.motion.point)) return
-      if (candidate.motion.netStroke) {
-        const prior = matchPose(this, i, false, { ...candidate.motion, age: -0.001 })
-        const velocity = posed.bat.p.clone().sub(prior.bat.p).multiplyScalar(1000)
-        const out = rebound(localPoint(i, this.ball.v), posed.bat.n, velocity)
-        if (!out || out.x <= 0) return
-        launch = localPoint(i, out)
-      }
-    }
-    if (launch) this.flight = fly(p, launch)
-    else {
-      const power = clamp(0.6 * quality + 0.4 * cmd.charge)
-      const end = targetFor(service ? cmd : { ...cmd, type }, service, p.z)
-      const scatter = (1 - quality) * 0.94 + (i ? 0.29 + clamp((this.rally - 5) / 16) * 1.12 : 0.07)
-      if (!service) end.z += (r() - 0.5) * 2 * scatter
-      end.x = s * (end.x + (r() - 0.5) * scatter * 1.6)
-      this.flight = delivery(p, end, service && cmd.type === 'drop' ? 'drop' : type, power)
-    }
+    const type = service ? 'serve' : returnType(cmd.type, p.y)
+    if (!a.motion.strike) this.prepare(i, cmd)
+    const candidate = { motion: { ...a.motion } }
+    strikeMotion(candidate, i, p, type)
+    const posed = matchPose(this, i, false, candidate.motion)
+    if (!onStrings(posed.bat, candidate.motion.point)) return
+    // Sample the incoming swing only, excluding the post-impact vibration.
+    const dt = 0.00001
+    const prior = matchPose(this, i, false, { ...candidate.motion, age: -dt })
+    const velocity = posed.bat.p.clone().sub(prior.bat.p).multiplyScalar(1 / dt)
+    const out = rebound(localPoint(i, this.ball.v), posed.bat.n, velocity)
+    if (!out || out.x <= 0) return
+    this.startFlight(i, type, quality, fly(p, localPoint(i, out)))
+  }
+  startFlight(i, type, quality, flight) {
+    const s = sign(i), a = this.players[i], p = this.ball.p
+    this.flight = flight
     this.receiver = 1 - i
     this.time = 0
     this.phase = 'live'
     this.rally++
     this.buffer = null
-    this.reaction = 0.135 + r() * 0.145 + clamp((this.rally - 6) / 12) * 0.13
+    this.reaction = 0.135 + this.random() * 0.145 + clamp((this.rally - 6) / 12) * 0.13
     const f = this.flight
     this.beat = descend(f, 2.22).t
     // Intercept only after the net. On a flat drive, meet the shuttle where
@@ -201,7 +198,7 @@ export class Match {
       this.goal = runner.p.clone()
       this.beat = f.duration
     } else this.beat = bestTime
-    this.last = { type, i, quality, incoming: launch ? this.ball.v.clone() : null }
+    this.last = { type, i, quality, incoming: this.ball.v.clone() }
     this.contactAt = this.beat - (this.receiver ? 0 : 0.038)
     // With constant shuttle mass, the velocity change gives a common
     // impulse scale for the racket response and sound, including blocks.
@@ -298,7 +295,7 @@ export class Match {
     return { type, side, charge: r() }
   }
   ai() {
-    this.hit(1, this.players[1].motion.plan?.command ?? this.aiCommand())
+    this.hit(1, this.players[1].motion.plan?.command ?? this.buffer ?? this.aiCommand())
   }
   step(dt, stick) {
     // Split at scheduled string contact so a fast racket carries through
@@ -323,6 +320,10 @@ export class Match {
       if (!this.server) this.ball.p.copy(this.players[0].p).add(V(0.64, 1.04, 0.25))
       const age = this.elapsed - this.serveAt
       this.players[this.server].motion.age = clamp(age, -1, 0)
+      if (this.server && age >= -0.2 && !this.buffer) {
+        this.buffer = this.aiCommand()
+        this.prepare(1, this.buffer)
+      }
       if (age >= 0) {
         if (this.server) this.ai()
         else this.hit(0, this.buffer)
@@ -330,14 +331,14 @@ export class Match {
       return
     }
     if (this.phase !== 'live') return
-    this.time += dt
+    this.time = Math.abs(before - dt) < 1e-8 ? this.contactAt : this.time + dt
     this.move(0, dt, stick)
     this.move(1, dt)
     this.ball = sample(this.flight, this.time)
     const plan = this.players[1].motion.plan
-    if (this.receiver && plan?.style === 'net' && !plan.command && this.contactAt - this.time < 0.22) {
+    if (this.receiver && plan && !plan.command && this.contactAt - this.time < 0.22) {
       plan.command = this.aiCommand()
-      this.prepareNet(1, plan.command)
+      this.prepare(1, plan.command)
     }
     for (const i of [0, 1]) updateMotion(this, i, dt)
     const rally = this.rally

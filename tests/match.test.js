@@ -1,3 +1,4 @@
+import { feed } from './feed.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Match, gesture, delivery } from '../src/core/match.js'
@@ -67,7 +68,7 @@ function receive(type, x, z, side) {
   game.time = game.beat = 0
   game.players[0].p.set(-3.6, 0, 0)
   game.ball.p = V(x, 2.2, z)
-  game.hit(1, { type, side, charge: 0.65 })
+  feed(game, { type, side, charge: 0.65 })
   return game
 }
 

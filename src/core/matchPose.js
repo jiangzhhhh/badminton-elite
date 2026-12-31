@@ -1,7 +1,7 @@
 import { V, clamp, smooth, mix, lerp, yawR } from './math.js'
 import { trunk, rig, SHAFT, UPPER, LOWER, LONG, WIDE } from './rig.js'
 import { THIGH, SHIN, HIPS } from './movement.js'
-import { netHead, netShaft } from './netStrike.js'
+import { netHead, contactShaft } from './strike.js'
 import { localPoint } from './technique.js'
 
 // Swing directions are relative to the hitting shoulder, in the right-handed
@@ -15,9 +15,9 @@ function overhead(t, shot, m) {
   const elbow = V(Math.sin(angle), Math.cos(angle), 0.36 + 0.46 * Math.sin(drive * Math.PI)).normalize()
   const lag = clamp(m.spineSpeed / 6)
   const fold = smooth(t, -0.191, -0.083)
-  const fore = V(-0.1 - 0.81 * fold, 0.96 - 0.76 * fold, 0.27 + 0.13 * lag).normalize()
+  const fore = V(-0.1 - 0.52 * fold, 0.96 - 0.76 * fold, 0.27 + 0.13 * lag).normalize()
   const hand = elbow.clone().multiplyScalar(UPPER).addScaledVector(fore, LOWER)
-  const extension = smooth(t, -0.093, 0)
+  const extension = smooth(t, -0.132, 0)
   return {
     hand,
     pole: elbow.clone().lerp(V(0.48, -0.38, 0.88), smooth(t, -0.117, -0.057)),
@@ -89,15 +89,15 @@ function supportedTrunk(f, lean, bend, turn, raise, hip, side) {
 // the change in reach from one bounded trunk adjustment. The leg IK inside
 // trunk() retains the planted shoes and limits how far the hips can rise.
 const REACH = UPPER + LOWER + SHAFT - 0.005
-function reachCork(f, body, target, angles, weight, net) {
+function reachCork(f, body, target, angles, weight, swing) {
   // With a prescribed face normal the grip must lie on a circle around
   // the cork. Bring the shoulder within arm's reach of that circle.
-  const limit = net ? REACH - SHAFT : REACH
+  const limit = swing ? REACH - SHAFT : REACH
   function gap(shoulder) {
-    if (!net) return shoulder.distanceTo(target)
+    if (!swing) return shoulder.distanceTo(target)
     const ray = target.clone().sub(shoulder)
-    const axial = ray.dot(net.normal)
-    const radial = ray.addScaledVector(net.normal, -axial).length()
+    const axial = ray.dot(swing.normal)
+    const radial = ray.addScaledVector(swing.normal, -axial).length()
     return Math.hypot(axial, radial - SHAFT)
   }
   if (!weight || gap(body.r) <= limit) return body
@@ -143,7 +143,8 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   const side = high || serving || target.z > pos.z - 0.14 ? 1 : -1
   const shot = m.plan ? (m.plan.command ?? game.buffer)?.type : m.shot
   const stroke = high ? overhead(t, shot, m) : compact(m.style, t, side, shot)
-  const net = m.style === 'net' && m.netStroke
+  const swing = m.strike
+  const net = m.style === 'net' && swing
   if (net) {
     stroke.extension = smooth(t, -0.155, -0.035)
     stroke.follow = smooth(t, 0.055, 0.24)
@@ -173,7 +174,7 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   let sideBend = high ? 0.16 * load * stroke.extension : 0
   let b = supportedTrunk(f, lean, bend, turn, raise, m.hip, sideBend)
   const stretch =
-    clamp((target.distanceTo(b.r) - 1.13) / 0.32) * stroke.extension * (1 - stroke.follow) * load
+    clamp((target.distanceTo(b.r) - 1.13) / 0.32) * (high ? smooth(t, -0.21, -0.06) : stroke.extension) * (1 - stroke.follow) * load
   if (stretch > 0) {
     const toward = target.clone().sub(b.r).setY(0).normalize().multiplyScalar(stretch)
     // Weight shift and a reaching shoulder for late, wide drives.
@@ -191,7 +192,7 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   }
   const contactWeight = load * (1 - smooth(Math.abs(t), 0, 0.085))
   if (contactWeight) {
-    b = reachCork(f, b, target, [b.lean, bend, b.twist, raise, m.hip, sideBend], contactWeight, net)
+    b = reachCork(f, b, target, [b.lean, bend, b.twist, raise, m.hip, sideBend], contactWeight, swing)
   }
   // A bent arm can still put the strings on the cork. Keep the shaft off
   // the shoulder-to-cork line unless a full extension is necessary.
@@ -208,9 +209,15 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   const shaftCos = (arm) =>
     (distance ** 2 + SHAFT ** 2 - arm ** 2) / (2 * Math.max(distance, 0.001) * SHAFT)
   const cos = clamp(high ? 0.8 : 0.78, Math.min(1, shaftCos(UPPER + LOWER - 0.004)), Math.min(1, shaftCos(0.14)))
-  const direction = net
-    ? netShaft(net, axis, tangent, shaftCos(UPPER + LOWER - 0.004))
+  const direction = swing
+    ? contactShaft(swing, axis, tangent, shaftCos(UPPER + LOWER - 0.004), shaftCos(0.14))
     : axis.multiplyScalar(cos).addScaledVector(tangent, Math.sqrt(1 - cos * cos))
+  if (high && swing && t < 0) {
+    // Lead with the elbow, extending towards the expected grip before
+    // settling onto the exact, reach-limited contact orientation.
+    const up = V(0.36, 1, 0).normalize()
+    direction.lerp(up, 1 - smooth(t, -0.068, 0)).normalize()
+  }
   const contact = ray.addScaledVector(direction, -SHAFT)
   const { extension, follow } = stroke
   const movingHand = stroke.hand.lerp(contact, extension).lerp(stroke.finish, follow)
@@ -229,7 +236,21 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   if (serving) off.lerp(target, 1 - smooth(t, -0.13, -0.025))
   if (charging && game.receiver === i && game.phase === 'live') wrist.y += 0.06 * (1 - load)
   const normal = V(1, shot === 'smash' ? -0.28 : 0.16, -0.8 * (1 - extension) * load + 0.64 * follow * load)
-  if (net) normal.lerp(net.normal, load * extension * (1 - follow))
+  if (swing) normal.lerp(swing.normal, load * extension * (1 - follow))
+  if (swing && !net) {
+    // Rotate the shaft through the planned contact about the grip. Blend
+    // out to the ordinary wind-up and follow-through away from impact.
+    // Check the racket after slicing a soft drop so it cannot catch
+    // the slower outgoing shuttle during the follow-through.
+    const soft = shot === 'drop' && t > 0
+    const blend = load * (1 - (soft ? smooth(t, 0.075, 0.175) : smooth(Math.abs(t), 0.008, high ? 0.075 : 0.11)))
+    const span = soft ? 0.14 : high ? 1.85 : 1.15
+    const angle = span * Math.tanh(t * swing.speed / (SHAFT * span))
+    const across = V().crossVectors(direction, swing.normal).normalize()
+    const arc = direction.clone().applyAxisAngle(across, angle)
+    d.lerp(arc, blend).normalize()
+    if (!high || soft) wrist.lerp(target.clone().addScaledVector(direction, -SHAFT), blend)
+  }
   b.footPitch = [...m.pitch]
   b.footYaw = [...m.footYaw]
   const pronation = high ? load * (0.46 * smooth(t, 0, 0.11) - 0.22 * arch) : 0

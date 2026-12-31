@@ -42,7 +42,7 @@ export function planReception(a, i, goal, meet) {
   const net = Math.abs(meet.x) < 1.6
   const style = net ? 'net' : meet.y >= 1.88 ? 'overhead' : meet.y < 1.28 ? 'low' : 'flat'
   const cross = delta.x < -0.85 || Math.abs(delta.z) > 1.35
-  a.motion.netStroke = null
+  a.motion.strike = null
   a.motion.plan = {
     style,
     cross,
@@ -55,7 +55,7 @@ export function planReception(a, i, goal, meet) {
 
 export function strikeMotion(a, i, p, type) {
   const m = a.motion
-  m.style = type === 'serve' ? 'serve' : m.netStroke ? 'net' : p.y < 1.14 ? 'low' : (m.plan?.style ?? 'flat')
+  m.style = type === 'serve' ? 'serve' : m.plan?.style === 'net' ? 'net' : p.y < 1.14 ? 'low' : (m.plan?.style ?? 'flat')
   m.phase = 'contact'
   m.age = 0
   m.point = localPoint(i, p)

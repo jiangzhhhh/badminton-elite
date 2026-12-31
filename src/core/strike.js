@@ -15,10 +15,10 @@ export function rebound(incoming, normal, velocity) {
 
 // Invert the same collision to plan a stroke toward the tapped target.
 // Arm reach can limit the achieved face angle and therefore the actual shot.
-export function netSwing(incoming, desired) {
+export function planSwing(incoming, desired) {
   const normal = desired.clone().addScaledVector(incoming, -TANGENTIAL).normalize()
   const speed = (desired.dot(normal) + RESTITUTION * incoming.dot(normal)) / (1 + RESTITUTION)
-  return { normal, speed: clamp(speed, 0.45, 16) }
+  return { normal, speed: clamp(speed, 0.45, 48) }
 }
 
 export function netHead(stroke, target, age) {
@@ -27,13 +27,13 @@ export function netHead(stroke, target, age) {
   return target.clone().addScaledVector(normal, travel * Math.tanh(speed * age / travel))
 }
 
-export function netShaft(stroke, axis, tangent, minCos) {
+export function contactShaft(stroke, axis, tangent, minCos, maxCos) {
   const n = stroke.normal
   const along = n.dot(axis)
   const side = axis.clone().multiplyScalar(along).sub(n)
   if (side.lengthSq() < 1e-6) side.copy(tangent)
   side.normalize()
-  const cos = clamp(Math.sqrt(Math.max(0, 1 - along * along)), Math.min(1, minCos), 1)
+  const cos = clamp(Math.sqrt(Math.max(0, 1 - along * along)), Math.min(1, minCos), Math.min(1, maxCos))
   return axis.clone().multiplyScalar(cos)
     .addScaledVector(side, Math.sign(along) * Math.sqrt(1 - cos * cos)).normalize()
 }

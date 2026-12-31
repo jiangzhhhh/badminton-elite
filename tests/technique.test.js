@@ -1,3 +1,4 @@
+import { feed } from './feed.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Match, gesture } from '../src/core/match.js'
@@ -17,7 +18,9 @@ function rally(type, queue = true) {
     g.ball.p.y = 2.3
     g.players[0].p.x = -3.6
   }
-  g.hit(1, { type, charge: 0.6, side: 0.85 })
+  const cmd = { type, charge: 0.6, side: 0.85 }
+  if (type === 'clear') g.hit(1, cmd)
+  else feed(g, cmd)
   const frames = []
   for (let k = 0; k < 400; k++) {
     if (queue && g.swingOpen && !g.buffer) g.input(gesture(0, 45, 0.3))

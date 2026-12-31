@@ -1,4 +1,4 @@
-import { corkDirection } from '../core/netStrike.js'
+import { corkDirection } from '../core/strike.js'
 import { V, clamp } from '../core/math.js'
 import { sample } from '../core/flight.js'
 import { Match, names } from '../core/match.js'
