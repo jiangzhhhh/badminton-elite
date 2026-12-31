@@ -22,7 +22,8 @@ export function arcade(canvas, c, engine, audio) {
     clock = 0
   let notice = '',
     until = 0,
-    flash = -1
+    flash = -1,
+    impactPoint
   try {
     sound = localStorage.getItem('aeris.sound') !== 'off'
   } catch {}
@@ -77,7 +78,7 @@ export function arcade(canvas, c, engine, audio) {
     if (e.button !== 0) return
     if (paused) return pause()
     if (g.phase === 'over') return reset()
-    if (!serving() && !receiving()) return
+    if ((!serving() || g.buffer) && !receiving()) return
     canvas.setPointerCapture(e.pointerId)
     pointer = e.pointerId
     aim(e)
@@ -86,7 +87,8 @@ export function arcade(canvas, c, engine, audio) {
   canvas.addEventListener('pointerup', (e) => {
     if (pointer !== e.pointerId) return
     aim(e)
-    if (preview) g.input(preview)
+    if (preview && serving()) g.queueServe(preview)
+    else if (preview) g.input(preview)
     else notify(serving() ? '请点亮起的对角区' : '请点对方半场', 0.75)
     clear()
   })
@@ -143,7 +145,7 @@ export function arcade(canvas, c, engine, audio) {
     p.line([...corners, corners[0]], '#d5ff4ac9', 1.7 * u)
     c.fillStyle = serving() ? '#d5ff4a30' : '#d5ff4a10'
     c.fill()
-    if (serving() && !preview) {
+    if (serving() && !preview && !g.buffer) {
       const x = (near + far) / 2, z = (left + right) / 2
       const [cx, cy] = project(V(x, 0, z))
       p.circle(cx, cy, (12 + 4 * Math.sin(clock * 4)) * u, null, lime, 2 * u)
@@ -195,7 +197,8 @@ export function arcade(canvas, c, engine, audio) {
     if (clock - flash < 0.22) {
       const t = (clock - flash) / 0.22
       c.globalAlpha = 1 - t
-      p.circle(bx, by, (10 + 32 * t) * u, null, lime, 3 * u)
+      const [x, y] = project(impactPoint)
+      p.circle(x, y, (8 + 28 * t) * u, null, lime, 2 * u)
       c.globalAlpha = 1
     }
     p.gradient(0, top + 123 * u, '#03101be6', '#04152500')
@@ -237,7 +240,7 @@ export function arcade(canvas, c, engine, audio) {
     }
     let message = ''
     if (clock < until) message = notice
-    else if (serving()) message = preview ? '松开发球' : '点击对角区发球'
+    else if (serving()) message = g.buffer ? '发球' : preview ? '松开发球' : '点击对角区发球'
     else if (!live) message = '对手发球'
     else if (receiving()) message = preview ? '松手确认' : g.buffer ? '已瞄准 · 可改点' : '点击对方半场回球'
     if (message) {
@@ -258,16 +261,20 @@ export function arcade(canvas, c, engine, audio) {
     if (!paused) {
       clock += dt
       const slow = preview && receiving() ? 0.24 : 1
-      for (let remaining = dt; remaining > 0; remaining -= 1 / 120)
-        g.step(Math.min(remaining, 1 / 120) * g.pace * slow)
+      // Stop on either hit and show the solved impact before release.
+      if (clock - flash >= 0.032) {
+        for (let left = dt; left > 0 && !g.events.length; left -= 1 / 120)
+          g.step(Math.min(left, 1 / 120) * g.pace * slow)
+      }
       for (const event of g.events.splice(0)) {
         audio.emit(event.id, event)
         if (event.applause) audio.emit('applause')
         clear()
         until = 0
-        if (event.id === 'hit') {
+        if (event.id === 'hit' || event.id === 'opponent') {
           flash = clock
-          notify(names[event.type], 0.4)
+          impactPoint = g.ball.p.clone()
+          if (event.id === 'hit') notify(names[event.type], 0.4)
         }
         if (event.type === 'smash') audio.emit('swish')
       }

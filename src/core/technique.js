@@ -84,10 +84,11 @@ function advanceStroke(g, i, m, dt) {
   }
   const plan = m.plan
   m.style = plan.style
-  m.point = plan.point
   const remaining = g.beat - g.time
   const armed = i || !!g.buffer
   const time = g.contactAt - g.time
+  // Track the actual cork if the planned interception is out of reach.
+  m.point = armed && time <= 0 ? localPoint(i, g.ball.p) : plan.point
   m.age = armed ? -Math.max(0, time) : Math.min(-0.22, -remaining)
   const high = m.style === 'overhead'
   const early = high ? 0.92 : 0.48

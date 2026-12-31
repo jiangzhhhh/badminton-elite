@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Match, gesture } from '../src/core/match.js'
-import { matchPose } from '../src/arena/matchPose.js'
+import { matchPose, onStrings } from '../src/core/matchPose.js'
+import { localPoint } from '../src/core/technique.js'
+import { V } from '../src/core/math.js'
 import { UPPER, LOWER, SHAFT } from '../src/core/rig.js'
 import { ANKLE } from '../src/core/movement.js'
 
@@ -84,7 +86,7 @@ test('the rig respects bone lengths and meets the shuttle on representative stro
   for (const type of ['clear', 'drive', 'drop', 'smash']) {
     const frames = rally(type)
     const contact = frames.find((f) => f.phase === 'contact')
-    assert.ok(contact.pose.bat.p.distanceTo(contact.point) < 0.08, type)
+    assert.ok(contact.pose.bat.p.distanceTo(contact.point) < 0.001, type)
     for (const { pose } of frames) {
       const [s, e, w] = pose.arm
       assert.ok(Math.abs(s.distanceTo(e) - UPPER) < 1e-6)
@@ -208,4 +210,50 @@ test('a planted back foot increases drive and a split hop preserves momentum', (
   }
   assert.ok(drive(0, 0) > drive(0.1, 0))
   assert.equal(drive(0.1, 0.5), 0.3)
+})
+
+test('both players present a real string contact before advancing the outgoing flight', () => {
+  for (const hz of [30, 60, 90, 120, 144]) {
+    const g = new Match(() => 0.37)
+    g.queueServe(gesture(0, 0, 0))
+    g.step(0.01)
+    assert.equal(g.phase, 'serve')
+    assert.ok(g.players[0].motion.age < 0)
+    let count = 0
+    for (let frame = 0; frame < hz * 10 && count < 4; frame++) {
+      if (g.swingOpen && !g.buffer) g.input(gesture(0, -50, 0.2))
+      for (let dt = 1 / hz; dt > 0 && !g.events.length; dt -= 1 / 120)
+        g.step(Math.min(dt, 1 / 120) * g.pace)
+      for (const event of g.events.splice(0)) {
+        assert.ok(event.id === 'hit' || event.id === 'opponent')
+        const i = g.last.i
+        const body = matchPose(g, i, false)
+        const cork = localPoint(i, g.ball.p)
+        assert.ok(onStrings(body.bat, cork), hz + ' Hz, shot ' + count)
+        assert.equal(g.players[i].motion.age, 0)
+        assert.equal(g.time, 0)
+        assert.ok(g.flight.pts[0].p.equals(g.ball.p))
+        body.legs.forEach((leg, k) => assert.ok(leg[2].distanceTo(body.feet[k]) < 1e-6))
+        count++
+      }
+    }
+    assert.equal(count, 4)
+  }
+})
+
+test('a cork past the frame or off the strings cannot trigger an unreachable return', () => {
+  const bat = { p: V(), d: V(0, 1), across: V(0, 0, 1), n: V(1) }
+  assert.ok(onStrings(bat, V(0, 0.08, 0.02)))
+  assert.ok(!onStrings(bat, V(0, 0.11, 0.08)))
+  assert.ok(!onStrings(bat, V(0.03)))
+  const g = new Match(() => 0.5)
+  g.server = 1
+  g.reset()
+  g.hit(1, gesture(0, 0, 0))
+  const flight = g.flight
+  g.ball = { p: g.players[0].p.clone().add(V(1.48, 2.66, -0.4)), v: V() }
+  assert.ok(g.canHit())
+  g.hit(0, gesture(0, -45, 0.2))
+  assert.equal(g.flight, flight)
+  assert.equal(g.rally, 1)
 })

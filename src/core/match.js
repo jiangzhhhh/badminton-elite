@@ -1,4 +1,5 @@
 import { localPoint, readyMotion, planReception, strikeMotion, updateMotion } from './technique.js'
+import { matchPose, onStrings } from './matchPose.js'
 import { ANKLE } from './movement.js'
 import { V, clamp, smooth } from './math.js'
 import { aim, fly, sample, descend } from './flight.js'
@@ -59,6 +60,7 @@ export class Match {
   }
   reset() {
     this.phase = 'serve'
+    this.serveAt = this.server ? 1.7 : Infinity
     this.elapsed = 0
     this.rally = 0
     this.flight = null
@@ -85,6 +87,11 @@ export class Match {
     return (
       this.phase === 'live' && !this.receiver && this.flight.over && this.time >= this.beat - this.pace * 1.05
     )
+  }
+  queueServe(cmd) {
+    if (this.phase !== 'serve' || this.server || this.buffer) return
+    this.buffer = cmd
+    this.serveAt = this.elapsed + 0.17
   }
   input(cmd) {
     if (this.phase === 'serve' && !this.server) this.hit(0, cmd)
@@ -119,6 +126,14 @@ export class Match {
     let type = service ? 'serve' : cmd.type
     if (!service && p.y < 1.12 && type !== 'drop') type = 'lift'
     else if (type === 'smash' && p.y < 1.88) type = 'drive'
+    // A late or wide arrival can pass the running-distance check without
+    // reaching the strings. Try the solved contact pose before changing flight.
+    if (a.motion.plan || (service && i === this.server)) {
+      const candidate = { motion: { ...a.motion } }
+      strikeMotion(candidate, i, p, type)
+      const posed = matchPose(this, i, false, candidate.motion)
+      if (!onStrings(posed.bat, candidate.motion.point)) return
+    }
     const power = clamp(0.6 * quality + 0.4 * cmd.charge)
     const end = targetFor(service ? cmd : { ...cmd, type }, service, p.z)
     const scatter = (1 - quality) * 0.94 + (i ? 0.29 + clamp((this.rally - 5) / 16) * 1.12 : 0.07)
@@ -257,8 +272,10 @@ export class Match {
     // the hit instead of losing a frame to the simulation tick boundary.
     const before = this.contactAt - this.time
     if (this.phase === 'live' && (this.receiver || this.buffer) && before > 1e-8 && dt - before > 1e-8) {
+      const rally = this.rally
       this.step(before, stick)
-      this.step(dt - before, stick)
+      // Return at impact so the renderer can display it before follow-through.
+      if (this.rally === rally) this.step(dt - before, stick)
       return
     }
     this.elapsed += dt
@@ -271,7 +288,12 @@ export class Match {
       this.move(0, dt, stick)
       updateMotion(this, 0, dt)
       if (!this.server) this.ball.p.copy(this.players[0].p).add(V(0.64, 1.04, 0.25))
-      if (this.server && this.elapsed > 1.7) this.ai()
+      const age = this.elapsed - this.serveAt
+      this.players[this.server].motion.age = clamp(age, -1, 0)
+      if (age >= 0) {
+        if (this.server) this.ai()
+        else this.hit(0, this.buffer)
+      }
       return
     }
     if (this.phase !== 'live') return
@@ -280,14 +302,15 @@ export class Match {
     this.move(1, dt)
     this.ball = sample(this.flight, this.time)
     for (const i of [0, 1]) updateMotion(this, i, dt)
+    const rally = this.rally
     if (this.canHit()) {
       if (this.receiver && this.time >= Math.max(this.reaction, this.beat) && this.flight.in) {
         this.ai()
-        return
+        if (this.rally !== rally) return
       }
       if (!this.receiver && this.buffer && this.time >= this.contactAt) {
         this.hit(0, this.buffer)
-        return
+        if (this.rally !== rally) return
       }
     }
     if (this.time >= this.flight.duration) {
