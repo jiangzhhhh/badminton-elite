@@ -21,9 +21,9 @@ function overhead(t, shot, m) {
     pole: elbow.clone().lerp(V(0.48, -0.38, 0.88), smooth(t, -0.117, -0.057)),
     extension,
     turn: -1.23 + 1.39 * m.torsion + 0.52 * smooth(t, 0.002, 0.184),
-    free: mix(V(0.32, 0.49, -0.09), V(0.3, -0.26, 0.18), drive),
-    finish: drop ? V(0.48, -0.13, -0.24) : V(0.29, -0.35, -0.38),
-    follow: smooth(t, -0.004, shot === 'smash' ? 0.228 : 0.252),
+    free: mix(V(0.36, 0.49, -0.14), V(0.24, -0.32, 0.14), smooth(t, -0.19, -0.012)),
+    finish: drop ? V(0.48, -0.13, -0.24) : V(0.22, -0.30, -0.505),
+    follow: smooth(t, -0.004, shot === 'smash' ? 0.246 : 0.252),
     lag,
   }
 }
@@ -41,12 +41,12 @@ function whip(t, shot, dir, lag) {
   const phase = clamp(1 - t / start)
   const exponent = shot === 'smash' ? 2.45 : 2
   const speed = (exponent * (angle - back)) / -start
-  const finish = drop ? 1.92 : 2.77
+  const finish = drop ? 1.78 : 1.97
   const duration = (3 * (finish - angle)) / Math.max(speed, 1)
   const end = 1 - (1 - clamp(t / duration)) ** 3
   const tilt = t < 0 ? lerp(rest, angle, phase ** exponent) : lerp(angle, finish, end)
   const z = lerp(lerp(0.22, 0.4, wind), dir.z, phase * phase * (3 - 2 * phase))
-  const lateral = lerp(z, drop ? -0.31 : -0.73, smooth(t, 0, 0.18))
+  const lateral = lerp(z, drop ? -0.31 : -0.84, smooth(t, 0, 0.148))
   const radius = Math.sqrt(Math.max(0, 1 - lateral * lateral))
   return V(radius * Math.sin(tilt), radius * Math.cos(tilt), lateral)
 }
@@ -82,8 +82,13 @@ export function matchPose(game, i, charging) {
   const stroke = high ? overhead(t, shot, m) : compact(m.style, t, side, shot)
   const load = m.load
   const bend = 0.069 + 0.09 * m.reach - 0.043 * load * stroke.extension * (1 - stroke.follow)
-  const lean = lerp(0.18, high ? -0.123 + 0.44 * smooth(t, -0.165, 0.166) : 0.25 + 0.24 * m.reach, load)
-  const turn = lerp(-0.18 - 0.74 * (m.retreat ?? 0), stroke.turn, load)
+  const arch = high ? smooth(t, -0.31, -0.148) * (1 - smooth(t, -0.146, -0.004)) : 0
+  const overheadLean = -0.117 - 0.25 * arch + 0.55 * smooth(t, -0.135, 0.117)
+  const lean = lerp(0.18 + 0.084 * (m.retreat ?? 0), high ? overheadLean : 0.25 + 0.24 * m.reach, load)
+  const turn = lerp(-0.18 - 1.03 * (m.retreat ?? 0), stroke.turn, load)
+  // Sit over the back shoe, drive the hips under the shoulders and
+  // keep the upper body moving forward while the legs switch.
+  if (high) pos.x += load * (-0.105 * (1 - smooth(t, -0.36, -0.21)) + 0.062 * arch)
   pos.z += m.weight
   pos.x -= 0.105 * (m.check ?? 0)
   const f = {
@@ -116,6 +121,8 @@ export function matchPose(game, i, charging) {
   // A bent arm can still put the strings on the cork. Keep the shaft off
   // the shoulder-to-cork line unless a full extension is necessary.
   const ray = target.clone().sub(b.r)
+  // Release the world-space target once the shuttle leaves the strings.
+  if (high && t > 0) ray.lerp(V(0.5, 0.97, 0.12), smooth(t, 0, 0.105))
   const distance = ray.length()
   const axis = ray.clone().normalize()
   const tangent = high ? V(0, 0.14, -1) : V(-axis.y, axis.x, 0)
@@ -131,7 +138,11 @@ export function matchPose(game, i, charging) {
   const contact = ray.addScaledVector(direction, -SHAFT)
   const { extension, follow } = stroke
   const movingHand = stroke.hand.lerp(contact, extension).lerp(stroke.finish, follow)
-  if (high) movingHand.x += 0.146 * Math.sin(Math.PI * follow)
+  if (high) {
+    // Carry the hand out in front before crossing the non-racket hip.
+    movingHand.x += 0.18 * Math.sin(Math.PI * follow)
+    movingHand.y -= 0.085 * Math.sin(Math.PI * follow)
+  }
   const wrist = mix(V(0.4, -0.115, 0.135), movingHand, load).add(b.r)
   const shaft = high
     ? whip(t, shot, direction, stroke.lag)
@@ -142,6 +153,8 @@ export function matchPose(game, i, charging) {
   if (serving) off.copy(target)
   if (charging && game.receiver === i && game.phase === 'live') wrist.y += 0.06 * (1 - load)
   const normal = V(1, shot === 'smash' ? -0.28 : 0.16, -0.8 * (1 - extension) * load + 0.64 * follow * load)
+  b.footPitch = [...m.pitch]
   b.footYaw = [...m.footYaw]
-  return rig(b, wrist, d, normal, off, pole)
+  const pronation = high ? load * (0.46 * smooth(t, 0, 0.11) - 0.22 * arch) : 0
+  return rig(b, wrist, d, normal, off, pole, pronation)
 }

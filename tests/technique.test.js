@@ -156,3 +156,55 @@ test('planted shoes remain fixed through changes of direction', () => {
     }
   }
 })
+
+test('the back arch precedes the kick and the non-racket foot absorbs the landing first', () => {
+  const frames = rally('clear')
+  const drive = frames.find((f) => f.age >= -0.15).pose
+  const contact = frames.find((f) => f.phase === 'contact').pose
+  const land = frames.find((f) => f.step === 'land').pose
+  assert.ok(drive.neck.x < drive.pelvis.x - 0.14)
+  assert.ok(contact.neck.x > contact.pelvis.x)
+  assert.ok(contact.feet.every((foot) => foot.x < contact.pelvis.x && foot.y > ANKLE + 0.36))
+  assert.ok(land.feet[0].y === ANKLE && land.feet[1].y > ANKLE + 0.06)
+  assert.ok(land.feet[1].x > land.feet[0].x + 0.55)
+})
+
+test('the overhead follow-through crosses the body without folding the racket back', () => {
+  const frames = rally('clear').filter((f) => f.age >= 0 && f.age <= 0.21)
+  for (const { pose } of frames) {
+    const forearm = pose.arm[2].clone().sub(pose.arm[1])
+    assert.ok(forearm.angleTo(pose.bat.d) < Math.PI / 2)
+  }
+  const finish = frames.at(-1).pose
+  assert.ok(finish.arm[2].z < finish.pelvis.z && finish.bat.p.y < finish.neck.y)
+})
+
+test('net lunge rolls onto the leading shoe and pushes away before the next feed', () => {
+  const frames = rally('drop')
+  const at = (age) => frames.find((f) => f.age >= age).pose
+  assert.ok(at(-0.045).footPitch[1] > 0.15)
+  assert.ok(at(0.06).feet[1].y <= ANKLE + 0.001)
+  assert.ok(at(0.26).pelvis.x < at(0.06).pelvis.x - 0.12)
+  assert.ok(at(0.26).feet[1].x < at(0.06).feet[1].x - 0.24)
+})
+
+test('a planted back foot increases drive and a split hop preserves momentum', () => {
+  const drive = (lift, hop) => {
+    const g = new Match(() => 0.5)
+    g.time = 1
+    g.receiver = 0
+    const a = g.players[0]
+    g.goal = a.p.clone()
+    g.goal.x += 1
+    const [front, back] = a.motion.feet
+    front.x = a.p.x + 0.25
+    back.x = a.p.x - 0.35
+    back.y += lift
+    a.motion.hop = hop
+    a.vel.x = 0.3
+    g.move(0, 1 / 120)
+    return a.vel.x
+  }
+  assert.ok(drive(0, 0) > drive(0.1, 0))
+  assert.equal(drive(0.1, 0.5), 0.3)
+})

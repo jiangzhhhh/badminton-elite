@@ -1,4 +1,5 @@
-import { readyMotion, planReception, strikeMotion, updateMotion } from './technique.js'
+import { localPoint, readyMotion, planReception, strikeMotion, updateMotion } from './technique.js'
+import { ANKLE } from './movement.js'
 import { V, clamp } from './math.js'
 import { aim, fly, sample, descend } from './flight.js'
 
@@ -191,11 +192,25 @@ export class Match {
     // Start braking early enough to stop at the intercept, including when boosted.
     const limit = i ? speed : Math.min(speed, Math.sqrt(2 * 23 * distance))
     v.multiplyScalar(8).clampLength(0, limit)
-    const delay = chasing ? (i ? this.reaction : 0.095 * (1 - aligned)) : manual ? 0 : 0.23
+    const recovery = a.motion.style === 'net' ? 0.11 : 0.23
+    const delay = chasing ? (i ? this.reaction : 0.095 * (1 - aligned)) : manual ? 0 : recovery
     if (this.time < delay) v.set(0, 0, 0)
     // A scissor kick can reorient the body, but cannot steer its flight.
     if (a.motion.takeoff) a.vel.copy(a.motion.takeoff.velocity)
-    else a.vel.add(v.sub(a.vel).clampLength(0, dt * 25))
+    else {
+      const m = a.motion
+      const impulse = v.sub(a.vel)
+      // A planted foot behind the requested impulse can push harder.
+      // On reversal the same projection rewards a leading braking foot.
+      const direction = localPoint(i, impulse).normalize()
+      const hip = localPoint(i, a.p)
+      let leverage = 0
+      for (const foot of m.feet) {
+        if (foot.y <= ANKLE + 0.002) leverage = Math.max(leverage, hip.clone().sub(foot).dot(direction))
+      }
+      const acceleration = m.hop ? 0 : 21 + 12 * clamp(leverage / 0.42)
+      a.vel.add(impulse.clampLength(0, dt * acceleration))
+    }
     a.p.addScaledVector(a.vel, dt)
     a.p.x = -sign(i) * clamp(-sign(i) * a.p.x, 0.42, 6.64)
     a.p.z = clamp(a.p.z, -2.94, 2.94)

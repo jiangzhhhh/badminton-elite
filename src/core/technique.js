@@ -19,6 +19,8 @@ export function readyMotion(i, a, serving) {
     landing: 1,
     footYaw: [0.3, -0.3],
     weight: 0,
+    pitch: [0, 0],
+    stride: 0,
     torsion: 0,
     spineSpeed: 0,
     hop: 0,
@@ -110,6 +112,8 @@ function advanceStroke(g, i, m, dt) {
 function stepFeet(m, p, v, dt) {
   const speed = v.length(),
     run = clamp(speed / 3.7)
+  m.pitch.fill(0)
+  m.stride *= Math.exp(-22 * dt)
   const cross = m.step === 'crossover'
   const front = m.step === 'lunge'
   const lateral = Math.abs(v.z) > Math.abs(v.x)
@@ -119,16 +123,23 @@ function stepFeet(m, p, v, dt) {
       u = jump.time / jump.duration
     for (let k = 0; k < 2; k++) {
       const j = 2 * k - 1
-      const exchange = smooth(u, k ? 0.19 : 0.08, k ? 0.93 : 0.78)
+      const exchange = smooth(u, k ? 0.27 : 0.04, k ? 0.74 : 0.61)
       const foot = m.feet[k]
-      const tuck = Math.sin(Math.PI * u) ** 2
+      // Draw both heels behind the hips before the racket leg kicks through.
+      const tuck = smooth(u, 0, 0.39) * (1 - smooth(u, 0.4, k ? 0.72 : 0.87))
+      const scale = clamp(jump.duration / 0.44)
       // Fold the racket leg later, then bring it forward to catch the body.
       foot
         .copy(jump.launch[k])
-        .lerp(V(j * 0.305, ANKLE, j * 0.218), exchange)
+        .lerp(V(j * 0.34, ANKLE, j * 0.218), exchange)
         .add(p)
-      foot.y = ANKLE + m.height + tuck * (k ? 0.16 : 0.095)
-      foot.x -= tuck * (k ? 0.24 : 0.11)
+      foot.y = lerp(jump.launch[k].y, ANKLE, smooth(u, 0, 0.28)) + m.height + tuck * scale * (k ? 0.29 : 0.215)
+      foot.x -= tuck * scale * (k ? 0.33 : 0.24)
+      if (k) {
+        foot.x += 0.105 * Math.sin(Math.PI * smooth(u, 0.53, 1))
+        foot.y += 0.096 * smooth(u, 0.65, 1)
+      }
+      m.pitch[k] = -0.84 * tuck + (k ? 0.2 : -0.14) * smooth(u, 0.62, 1)
       foot.z += j * tuck * 0.09
       m.footYaw[k] = lerp(jump.yaw[k], k ? -0.12 : 0.66, exchange)
     }
@@ -154,8 +165,8 @@ function stepFeet(m, p, v, dt) {
       x = lerp(x, -0.075, run)
     }
     if (cross) {
-      x = lerp(x, -0.14, run)
-      z = lerp(z, 0.1, run)
+      x = lerp(x, -0.062, run)
+      z = lerp(z, 0.125, run)
       if (Math.abs(v.z) > Math.abs(v.x)) x = -0.16 * side
     }
     if (m.step === 'malay') {
@@ -180,7 +191,8 @@ function stepFeet(m, p, v, dt) {
     if (front) q.z += j * m.reach * side * 0.09
     if (lead && speed > 0.45) {
       const reach = q.clone().sub(p)
-      if (reach.length() > 0.58) q.copy(p).add(reach.setLength(0.58)).setY(ANKLE)
+      const radius = cross ? 0.68 : 0.58
+      if (reach.length() > radius) q.copy(p).add(reach.setLength(radius)).setY(ANKLE)
     }
     return q
   }
@@ -188,7 +200,7 @@ function stepFeet(m, p, v, dt) {
   // pelvis. Leave the rear shoe planted while the body travels over it.
   if (
     m.plan?.net &&
-    m.age >= -0.205 &&
+    m.age >= -0.226 &&
     m.age < 0 &&
     m.style === 'net' &&
     p.distanceTo(m.plan.goal) < 0.94 &&
@@ -197,30 +209,42 @@ function stepFeet(m, p, v, dt) {
   ) {
     m.plant = {
       from: m.feet[1].clone(),
-      to: shoe(m.plan.goal, 1, 0.43, 0.17),
+      to: shoe(m.plan.goal, 1, 0.50, 0.155),
       elapsed: 0,
+      yaw: m.footYaw[1],
       rear: m.feet[0].clone(),
     }
     m.swing = null
   }
-  if (m.plant && m.age > 0.19) {
+  if (m.plant && m.age > 0.144) {
     m.plant = null
     m.next = 1
   }
   if (m.plant) {
     if (m.step === 'lunge' || (m.plan?.net && m.age < 0)) {
       m.plant.elapsed += dt
-      const u = clamp(m.plant.elapsed / 0.165)
+      const u = clamp(m.plant.elapsed / 0.18)
       m.feet[0].copy(m.plant.rear)
       m.feet[0].y = lerp(m.feet[0].y, ANKLE, smooth(u, 0, 0.23))
       m.feet[1].copy(m.plant.from).lerp(m.plant.to, smooth(u))
-      m.feet[1].y += 0.145 * Math.sin(u * Math.PI)
+      // Swing the heel through, roll onto the sole, then drive back.
+      m.footYaw[1] = lerp(m.plant.yaw, -0.06, smooth(u))
+      const heel = smooth(u, 0.48, 0.91) * (1 - smooth(m.plant.elapsed, 0.165, 0.234))
+      m.pitch[1] = heel * 0.33
+      m.feet[1].y += 0.118 * Math.sin(u * Math.PI) + 0.028 * heel
       if (m.feet[0].distanceTo(p) < 0.688 && m.feet[1].distanceTo(p) < 0.84) return
     }
     m.plant = null
     m.next = 0
   }
-  if (m.landing < 0.057) return
+  if (m.landing < 0.068) {
+    // The left leg absorbs the landing first, the right catches the body.
+    const catchUp = 1 - smooth(m.landing, 0, 0.062)
+    m.feet[1].y = ANKLE + 0.096 * catchUp
+    m.pitch[1] = 0.20 * catchUp
+    m.pitch[0] = -0.14 * catchUp
+    return
+  }
   if (!m.swing) {
     const error = m.feet.map((foot, k) => foot.distanceTo(desired(k, 0)))
     if (Math.max(...error) < 0.084 && speed < 0.36) return
@@ -237,7 +261,7 @@ function stepFeet(m, p, v, dt) {
       if (Math.max(...strain) > 0.57 && Math.abs(strain[1] - strain[0]) > 0.08)
         k = Number(strain[1] > strain[0])
     }
-    const duration = m.step === 'malay' ? 0.095 : clamp(0.17 - speed * 0.017, 0.082, 0.156)
+    const duration = m.step === 'malay' ? 0.11 : clamp(0.17 - speed * (cross ? 0.011 : 0.016), 0.09, 0.156)
     const end = desired(k, duration * 1.32)
     const yaw = front && k === 1 ? -0.15 : clamp(m.hip * 0.69 + (k ? -0.31 : 0.31) - v.z * 0.075, -1.34, 1.34)
     m.swing = {
@@ -269,7 +293,9 @@ function stepFeet(m, p, v, dt) {
   foot.copy(s.start).lerp(s.end, smooth(u))
   foot.y += Math.sin(Math.PI * u) ** 1.5 * s.lift
   m.footYaw[s.k] = lerp(s.fromYaw, s.yaw, smooth(u))
-  m.weight = lerp(m.weight, (s.k ? -0.045 : 0.045) * Math.sin(Math.PI * u), clamp(dt * 25))
+  m.stride = Math.sin(Math.PI * u) * run
+  m.pitch[s.k] = -0.48 * m.stride * (1 - smooth(u, 0.37, 0.88))
+  m.weight = lerp(m.weight, (s.k ? -0.065 : 0.065) * Math.sin(Math.PI * u), clamp(dt * 25))
   if (u >= 1) {
     m.next = 1 - s.k
     m.swing = null
@@ -290,7 +316,7 @@ export function updateMotion(g, i, dt) {
   m.turn = overhead * (1 - smooth(t, -0.235, 0.045))
   const retreat = incoming && m.plan.travel.x < -0.85 ? smooth(-v.x, 0.5, 3.2) : 0
   m.retreat = lerp(m.retreat ?? 0, retreat, clamp(15 * dt))
-  m.hip = overhead * (-0.86 + 1.28 * smooth(t, -0.3, -0.052)) - 0.64 * m.retreat * (1 - overhead)
+  m.hip = overhead * (-0.86 + 1.28 * smooth(t, -0.3, -0.052)) - 0.92 * m.retreat * (1 - overhead)
   // Damped trunk response to the hip drive. Acceleration of the pelvis
   // stretches the chain, then the rib cage catches and overtakes it.
   const drive = smooth(t, -0.3, -0.052) * overhead
@@ -343,7 +369,7 @@ export function updateMotion(g, i, dt) {
       m.takeoff = null
       m.landing = 0
       m.next = 0
-      for (const foot of m.feet) foot.y = ANKLE
+      m.feet[0].y = ANKLE
     }
   } else if (incoming && g.time < 0.104 && left > 0.32 && m.landing > 0.15 && v.length() < 1.75) {
     if (!m.splitStart) {
@@ -361,9 +387,10 @@ export function updateMotion(g, i, dt) {
     overhead * (0.04 + 0.1 * smooth(t, -0.46, -0.35)) * (1 - smooth(t, -jumpLead - 0.115, -jumpLead))
   m.dip =
     0.072 * m.split +
-    0.09 * check +
+    0.074 * check +
+    0.048 * m.stride +
     compression +
-    0.135 * Math.sin(Math.PI * clamp(m.landing / 0.205)) +
+    0.15 * Math.sin(Math.PI * clamp(m.landing / 0.215)) +
     0.028 * smooth(v.length(), 0.4, 3.3)
   if (m.takeoff) m.step = 'scissor'
   else if (m.hop) m.step = 'split'
