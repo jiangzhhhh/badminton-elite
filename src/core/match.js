@@ -18,6 +18,7 @@ export function gesture(x, y, hold) {
 }
 
 export function targetFor(cmd, service, z) {
+  if (cmd.target) return cmd.target.clone()
   if (service) {
     // Aim within the diagonal service box, even when steering toward the T.
     const side = -Math.sign(z)
@@ -87,7 +88,7 @@ export class Match {
   }
   input(cmd) {
     if (this.phase === 'serve' && !this.server) this.hit(0, cmd)
-    else if (this.swingOpen) {
+    else if (this.swingOpen || (cmd.target && this.phase === 'live' && !this.receiver && this.flight.over)) {
       this.buffer = { ...cmd }
       const m = this.players[0].motion
       // With enough preparation, intercept a descending clear higher on the

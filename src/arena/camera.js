@@ -13,6 +13,7 @@ export function lens() {
   function set(params) {
     const { eye, yaw, down, focus } = params
     camera.position.copy(eye)
+    camera.near = params.near ?? 0.08
     camera.rotation.order = 'YXZ'
     camera.rotation.set(-down, -yaw, 0)
     camera.fov = (2 * Math.atan(0.5 / focus)) / deg
