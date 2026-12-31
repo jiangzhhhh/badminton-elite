@@ -1,15 +1,15 @@
 # AERIS 羽境
 
-## 4.8.1 · 街机羽毛球
+## 4.9.0 · 街机羽毛球
 
-[开始比赛](https://jiangzhhhh.github.io/badminton-elite/?v=4.8.1) · [离线版](https://jiangzhhhh.github.io/badminton-elite/releases/4.8.1/AERIS-4.8.1.zip)
+[开始比赛](https://jiangzhhhh.github.io/badminton-elite/?v=4.9.0) · [离线版](https://jiangzhhhh.github.io/badminton-elite/releases/4.9.0/AERIS-4.9.0.zip)
 
 横屏打开就是一场单打，先拿 11 分获胜。看准对手的位置，把球打向空当。
 
 ### 点选落点
 
 - 用手指或鼠标点击亮起的对角区发球。点靠近发球线的位置发短球，点后场发高球。
-- 对手击球后，点对方半场想打的位置。按住可慢放并滑动微调，松手确认。触球前再点一次可以改目标。
+- 常规回合按原速进行。对手击球后，在高亮区按住进入慢放，滑动调整落点。移出高亮区仍保持慢放，松手确认最后一个有效落点。触球前可以再次选点。
 - 运动员自动跑位。网前优先轻吊，后场优先打深球，中场根据来球高度选择扣杀、平抽或挑球。绿色圆点是目标，实际落点会受击球质量影响。
 - 双方发球和回球都需要球头接触拍线。系统用拍面朝向、拍头速度和来球速度计算反弹，触拍后的震动随冲量变化。
 - 左后场来球时，有时间绕到位就用正手头顶球，来不及绕位时转身打反手。支撑脚落地和躯干转动会影响反手发力。
@@ -18,13 +18,13 @@
 - 底线镜头在发球时拉近，网前对拉时进一步推近。遇到高远球或球员退向后场时，镜头自动拉远。按住选点时镜头锁定，松开后恢复跟随。
 - 双指轻点或鼠标右键暂停，轻点继续。比赛结束后轻点再来一局。
 
-保留旧版的 [动作实验室](https://jiangzhhhh.github.io/badminton-elite/?mode=coach&v=4.8.1) 和 [快照编辑器](https://jiangzhhhh.github.io/badminton-elite/?mode=studio&v=4.8.1)。
+保留旧版的 [动作实验室](https://jiangzhhhh.github.io/badminton-elite/?mode=coach&v=4.9.0) 和 [快照编辑器](https://jiangzhhhh.github.io/badminton-elite/?mode=studio&v=4.9.0)。
 
 ![AERIS 街机羽毛球横屏比赛](media/match.jpg)
 
 ## 旧版训练入口
 
-**[进入正手高远球实验室](https://jiangzhhhh.github.io/badminton-elite/?mode=coach&v=4.8.1)**　·　[自由对练](https://jiangzhhhh.github.io/badminton-elite/?mode=rally&v=3.2.0)　·　[正手发球](https://jiangzhhhh.github.io/badminton-elite/?mode=serve&v=3.2.0)　·　[下载离线版](https://jiangzhhhh.github.io/badminton-elite/releases/3.2.0/AERIS-3.2.0.zip)
+**[进入正手高远球实验室](https://jiangzhhhh.github.io/badminton-elite/?mode=coach&v=4.9.0)**　·　[自由对练](https://jiangzhhhh.github.io/badminton-elite/?mode=rally&v=3.2.0)　·　[正手发球](https://jiangzhhhh.github.io/badminton-elite/?mode=serve&v=3.2.0)　·　[下载离线版](https://jiangzhhhh.github.io/badminton-elite/releases/3.2.0/AERIS-3.2.0.zip)
 
 ## 3.2.0 · 跟着运动员做实验
 

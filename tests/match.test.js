@@ -88,7 +88,7 @@ test('the first lit frame accepts a swing through contact even with a held or re
               }
               const stick =
                 mode === 'neutral' ? null : V(0, 0, mode === 'reverse' && frame < 34 ? -side : side)
-              g.step(g.pace / 120, stick)
+              g.step(1 / 120, stick)
             }
             assert.equal(g.rally, 2, [type, x, z, side, mode].join(' '))
             assert.equal(g.buffer, null)
@@ -114,8 +114,8 @@ test('incoming clear gives a full second to swing and a premature input does not
   assert.equal(g.swingOpen, false)
   g.input(gesture(0, 0, 0))
   assert.equal(g.buffer, null)
-  while (!g.swingOpen && g.phase === 'live') g.step(g.pace / 120)
-  assert.ok((g.beat - g.time) / g.pace >= 1)
+  while (!g.swingOpen && g.phase === 'live') g.step(1 / 120)
+  assert.ok(g.beat - g.time >= 1)
 })
 
 test('both server and receiver can move before service, staying in the correct box', () => {

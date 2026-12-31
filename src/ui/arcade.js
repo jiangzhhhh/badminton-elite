@@ -60,7 +60,10 @@ export function arcade(canvas, c, engine, audio) {
   function aim(e) {
     if (pointer !== e.pointerId) return
     const target = pickLanding(engine.glass, e.clientX, e.clientY, area(), 14 * u)
-    preview = target ? placement(target, g.players[0].motion.plan?.point.y, serving()) : null
+    // Pointer capture keeps events flowing outside the court. Latch the
+    // last valid return until release, even when the pointer leaves it.
+    if (target) preview = placement(target, g.players[0].motion.plan?.point.y, serving())
+    else if (serving()) preview = null
   }
   function pause() {
     clear()
@@ -246,11 +249,11 @@ export function arcade(canvas, c, engine, audio) {
     previous = now
     if (!paused) {
       clock += dt
-      const slow = preview && receiving() ? 0.24 : 1
+      const rate = pointer != null && preview && receiving() ? 0.14 : 1
       // Stop on either hit and show the solved impact before release.
       if (clock - lastImpact >= 0.032) {
         for (let left = dt; left > 0 && !g.events.length; left -= 1 / 120) {
-          const step = Math.min(left, 1 / 120) * g.pace * slow
+          const step = Math.min(left, 1 / 120) * rate
           g.step(step)
         }
       }

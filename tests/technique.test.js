@@ -226,7 +226,7 @@ test('both players present a real string contact before advancing the outgoing f
     for (let frame = 0; frame < hz * 10 && count < 4; frame++) {
       if (g.swingOpen && !g.buffer) g.input(gesture(0, -50, 0.2))
       for (let dt = 1 / hz; dt > 0 && !g.events.length; dt -= 1 / 120)
-        g.step(Math.min(dt, 1 / 120) * g.pace)
+        g.step(Math.min(dt, 1 / 120))
       for (const event of g.events.splice(0)) {
         assert.ok(event.id === 'hit' || event.id === 'opponent')
         const i = g.last.i

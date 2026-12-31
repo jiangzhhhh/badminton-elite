@@ -91,15 +91,9 @@ export class Match {
       v: V(0, -1),
     }
   }
-  // Only the simulation clock slows. Hold gestures and HUD timers use real time.
-  get pace() {
-    if (this.phase !== 'live') return 1
-    if (this.receiver) return 0.8
-    return clamp(this.beat / 1.05, 0.4, 0.62)
-  }
   get swingOpen() {
     return (
-      this.phase === 'live' && !this.receiver && this.flight.over && this.time >= this.beat - this.pace * 1.05
+      this.phase === 'live' && !this.receiver && this.flight.over && this.time >= this.beat - 1.05
     )
   }
   queueServe(cmd) {
@@ -188,7 +182,7 @@ export class Match {
     this.phase = 'live'
     this.rally++
     this.buffer = null
-    this.reaction = 0.135 + this.random() * 0.145 + clamp((this.rally - 6) / 12) * 0.13
+    this.reaction = 0.12 + this.random() * 0.1 + clamp((this.rally - 6) / 12) * 0.09
     const f = this.flight
     this.beat = descend(f, 2.22).t
     // Intercept only after the net. On a flat drive, meet the shuttle where

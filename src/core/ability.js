@@ -4,12 +4,12 @@ import { clamp, smooth, up } from './math.js'
 // acceleration is m/s². Other attributes are multipliers around 1.
 export function abilities(index, overrides = {}) {
   const profile = {
-    runSpeed: index ? 3.54 : 4.62,
-    acceleration: 21,
+    runSpeed: index ? 3.95 : 4.62,
+    acceleration: index ? 23 : 21,
     forehandPower: 1,
-    backhandPower: 0.76,
+    backhandPower: index ? 0.83 : 0.76,
     balance: 1,
-    control: 1,
+    control: index ? 1.14 : 1,
     endurance: 1,
     recovery: 1,
   }

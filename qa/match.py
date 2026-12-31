@@ -16,6 +16,15 @@ with sync_playwright() as pw:
         page.add_init_script(DRAWING.replace('SEED', '123'))
         page.add_init_script('Math.random=()=>0.37')
         page.add_init_script("""
+          // Cap frame gaps on software WebGL so a full-speed return has
+          // enough rendered frames to dispatch both pointer gestures.
+          const requestFrame = window.requestAnimationFrame.bind(window)
+          let previous = 0, clock = 0
+          window.requestAnimationFrame = callback => requestFrame(now => {
+            clock += Math.min(now - previous, 1000 / 30)
+            previous = now
+            callback(clock)
+          })
           // Track projected near and far edges of the selectable court.
           const ctx = CanvasRenderingContext2D.prototype
           const move = ctx.moveTo, line = ctx.lineTo, stroke = ctx.stroke
@@ -90,10 +99,17 @@ with sync_playwright() as pw:
             page.mouse.move(657, short_y)
             page.mouse.down()
         wait('松手确认')
+        # Leave the highlighted half while holding. For mouse also leave
+        # the canvas, so release depends on native pointer capture.
+        if touch:
+            cdp.send('Input.dispatchTouchEvent', dict(type='touchMove', touchPoints=[dict(id=1,x=657,y=705)]))
+        else:
+            page.mouse.move(-30, 705)
         frame, corner = page.evaluate('[drawing.id,drawing.corner]')
         assert corner
         page.wait_for_function('n=>drawing.id>=n+3', arg=frame, timeout=60000)
         assert page.evaluate('drawing.corner') == corner
+        assert page.evaluate("drawing.has('松手确认')")
         if touch:
             cdp.send('Input.dispatchTouchEvent', dict(type='touchEnd', touchPoints=[]))
         else:
