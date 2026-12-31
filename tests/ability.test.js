@@ -140,3 +140,34 @@ test('a tired receiver lowers the racket, jumps less and still contacts the shut
   const fresh = smash(0), tired = smash(0.8)
   assert.ok(tired.grip < fresh.grip && tired.jump < fresh.jump && tired.speed < fresh.speed)
 })
+
+test('both sides start with equal but independent attributes', () => {
+  const [near, far] = new Match().players
+  assert.deepEqual(near.ability, far.ability)
+  assert.notEqual(near.ability, far.ability)
+})
+
+test('mirrored serves and identical return decisions give the same movement and outgoing flight', () => {
+  function play(i, type, depth) {
+    const g = new Match(() => 0.5)
+    const side = i ? -1 : 1
+    g.server = 1 - i
+    g.reset()
+    g.hit(g.server, { type: 'clear', charge: 0.6, target: V(6.2, 0.022, side * 1.8) })
+    const cmd = { type, target: V(depth, 0.022, side * 1.3), charge: type === 'smash' ? 0.94 : 0.65 }
+    g.aiCommand = () => cmd
+    const a = g.players[i]
+    const path = []
+    for (let k = 0; k < 300 && g.rally === 1; k++) {
+      if (!i && !g.buffer && g.contactAt - g.time < 0.42) g.input(cmd)
+      g.step(1 / 120)
+      path.push([side * a.p.x, side * a.p.z, a.motion.height, a.fatigue])
+    }
+    assert.equal(g.rally, 2)
+    const v = g.flight.pts[0].v
+    return { path, velocity: [side * v.x, v.y, side * v.z] }
+  }
+  for (const [type, depth] of [['clear', 6], ['smash', 3.8], ['drop', 1.2]]) {
+    assert.deepEqual(play(0, type, depth), play(1, type, depth))
+  }
+})

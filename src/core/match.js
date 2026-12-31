@@ -1,3 +1,4 @@
+import { placement } from './placement.js'
 import { abilities, executeSwing, exertion, pursuitSpeed, wear } from './ability.js'
 import { localPoint, readyMotion, planReception, strikeMotion, updateMotion } from './technique.js'
 import { matchPose, onStrings } from './matchPose.js'
@@ -59,12 +60,13 @@ function returnType(type, height) {
 }
 
 const sign = (i) => (i ? -1 : 1)
-const player = (i, profile) => ({ p: V(), vel: V(), momentum: V(), motion: null, ability: abilities(i, profile) })
+const reaction = 0.095
+const player = (profile) => ({ p: V(), vel: V(), momentum: V(), motion: null, ability: abilities(profile) })
 export class Match {
   constructor(random = Math.random, profiles = []) {
     this.random = random
     this.motionTime = 0
-    this.players = [player(0, profiles[0]), player(1, profiles[1])]
+    this.players = [player(profiles[0]), player(profiles[1])]
     this.score = [0, 0]
     this.server = 0
     this.events = []
@@ -106,22 +108,21 @@ export class Match {
     if (this.phase === 'serve' && !this.server) this.hit(0, cmd)
     else if (this.swingOpen || (cmd.target && this.phase === 'live' && !this.receiver && this.flight.over)) {
       this.buffer = { ...cmd }
-      const m = this.players[0].motion
-      // With enough preparation, intercept a descending clear higher on the
-      // same trajectory. Late gestures still get the ordinary contact window.
-      if (m.plan?.style === 'overhead' && this.beat - this.time > 0.34 && !m.takeoff) {
-        const early = descend(this.flight, 2.58).t
-        // Let a soft drop descend into reach of the open racket face.
-        this.contactAt = cmd.type === 'drop' ? this.beat : this.beat - 0.038
-        if (cmd.type === 'smash') this.contactAt = clamp(early, this.beat - 0.108, this.contactAt)
-        m.plan.point = sample(this.flight, this.contactAt).p.clone()
-      }
       this.prepare(0, cmd)
     }
   }
   prepare(i, cmd) {
     const m = this.players[i].motion
     const service = this.phase === 'serve'
+    // With enough preparation, intercept a descending clear higher on the
+    // same trajectory. Late gestures still get the ordinary contact window.
+    if (!service && m.plan?.style === 'overhead' && this.beat - this.time > 0.34 && !m.takeoff) {
+      const early = descend(this.flight, 2.58).t
+      // Let a soft drop descend into reach of the open racket face.
+      this.contactAt = cmd.type === 'drop' ? this.beat : this.beat - 0.038
+      if (cmd.type === 'smash') this.contactAt = clamp(early, this.beat - 0.108, this.contactAt)
+      m.plan.point = localPoint(i, sample(this.flight, this.contactAt).p)
+    }
     const { p, v } = service ? this.ball : sample(this.flight, Math.max(this.time, this.contactAt))
     const type = service ? (cmd.type === 'drop' ? 'drop' : 'serve')
       : returnType(cmd.type, p.y)
@@ -182,7 +183,6 @@ export class Match {
     this.phase = 'live'
     this.rally++
     this.buffer = null
-    this.reaction = 0.12 + this.random() * 0.1 + clamp((this.rally - 6) / 12) * 0.09
     const f = this.flight
     this.beat = descend(f, 2.22).t
     // Intercept only after the net. On a flat drive, meet the shuttle where
@@ -190,8 +190,7 @@ export class Match {
     let best = Infinity,
       bestTime = 0
     const runner = this.players[this.receiver]
-    const delay = i ? 0.095 : this.reaction,
-      speed = pursuitSpeed(runner)
+    const speed = pursuitSpeed(runner)
     let backcourt = false
     for (const q of f.pts) {
       if (q.t < this.beat || s * q.p.x < 0.38 || q.p.y < 0.36 || q.p.y > 2.5) continue
@@ -199,10 +198,10 @@ export class Match {
       // the shuttle. Otherwise intercept on the racket foot, across the body.
       const around = Math.hypot(q.p.x + s * 0.55 - runner.p.x, q.p.z + s * 0.24 - runner.p.z)
       const back = s * q.p.x > 3.3 && s * q.p.z > 1.15 && q.p.y >= 1.88 &&
-        s * (q.p.z - runner.p.z) > 0.65 && q.t - delay - around / speed < 0.48
+        s * (q.p.z - runner.p.z) > 0.65 && q.t - reaction - around / speed < 0.48
       const dx = q.p.x + s * (back ? 0.27 : 0.55) - runner.p.x,
         dz = q.p.z + s * (back ? -0.77 : 0.24) - runner.p.z
-      const gap = Math.max(0, Math.hypot(dx, dz) - Math.max(0, q.t - delay - 0.08) * speed - 0.44)
+      const gap = Math.max(0, Math.hypot(dx, dz) - Math.max(0, q.t - reaction - 0.08) * speed - 0.44)
       const cost = gap * 3 + Math.abs(q.p.y - 2.16) * 0.7 + q.t * 0.4
       if (cost < best) {
         best = cost
@@ -218,7 +217,7 @@ export class Match {
       this.beat = f.duration
     } else this.beat = bestTime
     this.last = { type, i, quality, incoming: this.ball.v.clone() }
-    this.contactAt = this.beat - (this.receiver || backcourt ? 0 : 0.038)
+    this.contactAt = this.beat
     // With constant shuttle mass, the velocity change gives a common
     // impulse scale for the racket response and sound, including blocks.
     const deltaV = f.pts[0].v.distanceTo(this.ball.v)
@@ -240,7 +239,7 @@ export class Match {
       p.y < 2.68 &&
       p.y > 0.23 &&
       dx > -0.52 &&
-      Math.hypot(dx - 0.33, dz - 0.13) < (i ? 1.01 : 1.29)
+      Math.hypot(dx - 0.33, dz - 0.13) < 1.29
     )
   }
   move(i, dt, stick) {
@@ -265,10 +264,10 @@ export class Match {
         const bias = smooth(spare, 0.19, 0.64) * (1 - aligned)
         v.addScaledVector(stick, bias * Math.min(1.5, 0.45 + distance * 0.64))
       }
-      const limit = i ? speed : Math.min(speed, Math.sqrt(2 * 23 * v.length()))
+      const limit = Math.min(speed, Math.sqrt(2 * a.ability.acceleration * v.length()))
       v.multiplyScalar(8).clampLength(0, limit)
       const recovery = a.motion.style === 'net' ? 0.11 : 0.23
-      const delay = chasing ? (i ? this.reaction : manual ? 0 : 0.095) : recovery
+      const delay = chasing ? (manual ? 0 : reaction) : recovery
       if (this.time < delay) v.set(0, 0, 0)
     }
     // A scissor kick can reorient the body, but cannot steer its flight.
@@ -312,7 +311,13 @@ export class Match {
               : n < 0.79
                 ? 'drive'
                 : 'smash'
-    return { type, side, charge: r() }
+    const service = this.phase === 'serve'
+    // The CPU chooses an area. The same height and depth thresholds as
+    // a court tap determine the actual shot and effort on both halves.
+    const target = targetFor({ type, side }, service, this.ball.p.z)
+    if (service) return placement(target, this.ball.p.y, true)
+    if (type === 'drive') target.x = 2.5 + 2.45 * r()
+    return placement(target, this.players[1].motion.plan.point.y, false)
   }
   ai() {
     this.hit(1, this.players[1].motion.plan?.command ?? this.buffer ?? this.aiCommand())
@@ -360,7 +365,7 @@ export class Match {
     this.move(1, dt)
     this.ball = sample(this.flight, this.time)
     const plan = this.players[1].motion.plan
-    if (this.receiver && plan && !plan.command && this.contactAt - this.time < 0.22) {
+    if (this.receiver && plan && !plan.command && this.contactAt - this.time < 0.42) {
       plan.command = this.aiCommand()
       this.prepare(1, plan.command)
     }
@@ -371,7 +376,7 @@ export class Match {
     this.updateSwing(this.receiver)
     const rally = this.rally
     if (this.canHit()) {
-      if (this.receiver && this.time >= Math.max(this.reaction, this.beat) && this.flight.in) {
+      if (this.receiver && this.time >= this.contactAt && this.flight.in) {
         this.ai()
         if (this.rally !== rally) return
       }

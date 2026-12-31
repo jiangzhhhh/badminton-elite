@@ -352,7 +352,7 @@ export function updateMotion(g, i, dt) {
   m.landing += dt
   m.hop = 0
   m.height = 0
-  const smash = !i && g.buffer?.type === 'smash'
+  const smash = (i ? m.plan?.command : g.buffer)?.type === 'smash'
   const jumpLead = (smash ? 0.23 : 0.167) * (1 - 0.23 * wear(a))
   const eligible = incoming && high && m.point.y > 2.05 && (i || g.buffer)
   // Limit a rushed take-off to the remaining preparation and avoid jumping

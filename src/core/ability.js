@@ -2,14 +2,14 @@ import { clamp, smooth, up } from './math.js'
 
 // Per-athlete tuning, separate from transient rally state. Speeds are m/s,
 // acceleration is m/s². Other attributes are multipliers around 1.
-export function abilities(index, overrides = {}) {
+export function abilities(overrides = {}) {
   const profile = {
-    runSpeed: index ? 3.95 : 4.62,
-    acceleration: index ? 23 : 21,
+    runSpeed: 4.62,
+    acceleration: 23,
     forehandPower: 1,
-    backhandPower: index ? 0.83 : 0.76,
+    backhandPower: 0.83,
     balance: 1,
-    control: index ? 1.14 : 1,
+    control: 1.14,
     endurance: 1,
     recovery: 1,
   }
