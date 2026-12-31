@@ -116,3 +116,64 @@ test('incoming clear gives a full second to swing and a premature input does not
   while (!g.swingOpen && g.phase === 'live') g.step(g.pace / 120)
   assert.ok((g.beat - g.time) / g.pace >= 1)
 })
+
+test('both server and receiver can move before service, staying in the correct box', () => {
+  for (const server of [0, 1]) for (const score of [0, 1]) {
+    const g = new Match(() => 0.5)
+    g.server = server
+    g.score[server] = score
+    g.reset()
+    const a = g.players[0]
+    const start = a.p.clone()
+    const shuttle = g.ball.p.clone()
+    const side = score ? -1 : 1
+    for (let k = 0; k < 120; k++) g.step(1 / 120, V(-1, 0, -side).normalize())
+    assert.ok(a.p.x < start.x - 1)
+    assert.ok(a.p.z * side > 0 && a.p.z * side < 0.5)
+    if (server) assert.ok(shuttle.equals(g.ball.p))
+    else {
+      assert.ok(g.ball.p.clone().sub(a.p).distanceTo(shuttle.sub(start)) < 1e-8)
+      assert.equal(a.motion.phase, 'serve')
+    }
+  }
+})
+
+test('steering changes the approach but gives the final step back to the intercept', () => {
+  const run = (side) => {
+    const g = new Match(() => 0.5)
+    g.server = 1
+    g.reset()
+    g.hit(1, { type: 'clear', charge: 0.6, side: 0.85 })
+    const step = () => g.step(1 / 120, V(0, 0, side))
+    for (let k = 0; k < 64; k++) step()
+    const z = g.players[0].p.z
+    while (g.time < g.beat && g.phase === 'live') step()
+    assert.ok(g.goal.distanceTo(g.players[0].p) < 0.12)
+    return z
+  }
+  assert.ok(run(1) - run(-1) > 0.8)
+})
+
+test('holding right after a shot runs beyond the old recovery target and reverses', () => {
+  const g = new Match(() => 0.5)
+  g.input(gesture(0, 0, 0))
+  for (let k = 0; k < 60; k++) g.step(1 / 120, V(0, 0, 1))
+  assert.ok(g.players[0].p.z > 2.3)
+  for (let k = 0; k < 60; k++) g.step(1 / 120, V(0, 0, -1))
+  assert.ok(g.players[0].p.z < 1.5)
+})
+
+test('serve direction changes placement without crossing out of the diagonal box', () => {
+  for (const score of [0, 1]) {
+    const serve = (side) => {
+      const g = new Match(() => 0.5)
+      g.score[0] = score
+      g.reset()
+      const from = g.ball.p.z
+      g.input(gesture(side * 85, 0, 0))
+      assert.ok(g.flight.in && g.flight.land.p.z * from < 0)
+      return g.flight.land.p.z
+    }
+    assert.ok(serve(1) - serve(-1) > 1.5)
+  }
+})

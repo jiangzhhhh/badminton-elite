@@ -1,6 +1,6 @@
 import { localPoint, readyMotion, planReception, strikeMotion, updateMotion } from './technique.js'
 import { ANKLE } from './movement.js'
-import { V, clamp } from './math.js'
+import { V, clamp, smooth } from './math.js'
 import { aim, fly, sample, descend } from './flight.js'
 
 export const names = {
@@ -18,7 +18,11 @@ export function gesture(x, y, hold) {
 }
 
 export function targetFor(cmd, service, z) {
-  if (service) return V(cmd.type === 'drop' ? 2.5 : 5.85, 0.022, -Math.sign(z) * 1.54)
+  if (service) {
+    // Aim within the diagonal service box, even when steering toward the T.
+    const side = -Math.sign(z)
+    return V(cmd.type === 'drop' ? 2.5 : 5.85, 0.022, side * 1.54 + (cmd.side ?? 0) * 0.97)
+  }
   const depth = { drop: 1.14, smash: 3.8, drive: 5.18, clear: 6.11, lift: 6.11 }
   return V(depth[cmd.type], 0.022, cmd.side * 2.27)
 }
@@ -180,21 +184,30 @@ export class Match {
   move(i, dt, stick) {
     const a = this.players[i],
       manual = !i && stick?.lengthSq() > 0.01
-    const chasing = i === this.receiver
-    // While recovering, steer a limited distance from centre. On reception,
-    // keep the intercept as the destination even with the stick held down.
-    const target = chasing ? this.goal : V(-sign(i) * 3.6, 0, 0)
-    if (manual && !chasing) target.addScaledVector(stick, 1.05)
-    const v = target.clone().sub(a.p)
-    const distance = v.length()
-    const aligned = manual && chasing ? clamp(stick.dot(v) / Math.max(distance, 0.01)) : 0
-    const speed = chasing ? (i ? 3.54 : 4.62 + aligned * 1.23) : manual ? 4.65 : 2.85
-    // Start braking early enough to stop at the intercept, including when boosted.
-    const limit = i ? speed : Math.min(speed, Math.sqrt(2 * 23 * distance))
-    v.multiplyScalar(8).clampLength(0, limit)
-    const recovery = a.motion.style === 'net' ? 0.11 : 0.23
-    const delay = chasing ? (i ? this.reaction : 0.095 * (1 - aligned)) : manual ? 0 : recovery
-    if (this.time < delay) v.set(0, 0, 0)
+    const waiting = this.phase === 'serve'
+    const chasing = !waiting && i === this.receiver
+    let v
+    if (waiting || (manual && !chasing)) {
+      // Manual recovery commands velocity, not a fixed spot near centre.
+      v = manual ? stick.clone().multiplyScalar(waiting ? 2.6 : 4.65) : V()
+    } else {
+      v = (chasing ? this.goal.clone() : V(-sign(i) * 3.6, 0, 0)).sub(a.p)
+      const distance = v.length()
+      const aligned = manual ? clamp(stick.dot(v) / Math.max(distance, 0.01)) : 0
+      const speed = chasing ? (i ? 3.54 : 4.62 + aligned * 1.23) : 2.85
+      if (manual) {
+        // Spend spare travel time on steering. Fade the detour before the
+        // plant so even a reversed stick won't pull a timed shot off course.
+        const spare = this.contactAt - this.time - distance / 4.62
+        const bias = smooth(spare, 0.19, 0.64) * (1 - aligned)
+        v.addScaledVector(stick, bias * Math.min(1.5, 0.45 + distance * 0.64))
+      }
+      const limit = i ? speed : Math.min(speed, Math.sqrt(2 * 23 * v.length()))
+      v.multiplyScalar(8).clampLength(0, limit)
+      const recovery = a.motion.style === 'net' ? 0.11 : 0.23
+      const delay = chasing ? (i ? this.reaction : manual ? 0 : 0.095) : recovery
+      if (this.time < delay) v.set(0, 0, 0)
+    }
     // A scissor kick can reorient the body, but cannot steer its flight.
     if (a.motion.takeoff) a.vel.copy(a.motion.takeoff.velocity)
     else {
@@ -212,8 +225,12 @@ export class Match {
       a.vel.add(impulse.clampLength(0, dt * acceleration))
     }
     a.p.addScaledVector(a.vel, dt)
-    a.p.x = -sign(i) * clamp(-sign(i) * a.p.x, 0.42, 6.64)
-    a.p.z = clamp(a.p.z, -2.94, 2.94)
+    const box = this.score[this.server] % 2 === 0 ? 1 : -1
+    const x = -sign(i) * clamp(-sign(i) * a.p.x, waiting ? 2.38 : 0.42, waiting ? 5.8 : 6.64)
+    const z = waiting ? box * clamp(box * a.p.z, 0.35, 2.28) : clamp(a.p.z, -2.94, 2.94)
+    if (x !== a.p.x) a.vel.x = 0
+    if (z !== a.p.z) a.vel.z = 0
+    a.p.set(x, 0, z)
   }
   ai() {
     const r = this.random,
@@ -250,6 +267,9 @@ export class Match {
       return
     }
     if (this.phase === 'serve') {
+      this.move(0, dt, stick)
+      updateMotion(this, 0, dt)
+      if (!this.server) this.ball.p.copy(this.players[0].p).add(V(0.64, 1.04, 0.25))
       if (this.server && this.elapsed > 1.7) this.ai()
       return
     }

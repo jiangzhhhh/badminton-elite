@@ -97,7 +97,7 @@ export function arcade(canvas, c, engine, audio) {
     attack = null
   }
   function action(id) {
-    clear()
+    if (id !== 'sound') clear()
     if (id === 'pause') paused = !paused
     if (id === 'reset') {
       g = new Match()
@@ -127,8 +127,19 @@ export function arcade(canvas, c, engine, audio) {
     if (keyboard || paused || g.phase === 'over' || g.phase === 'point') return
     canvas.setPointerCapture(e.pointerId)
     const d = { id: e.pointerId, x, y, dx: 0, dy: 0, start: clock }
-    if (x < w * 0.46 && !stick) stick = d
-    else if (!attack && (x >= w * 0.46 || e.pointerType === 'mouse')) attack = d
+    if (x < w * 0.46 && !stick) {
+      // Pressing a visible arrow should steer immediately. Elsewhere the
+      // left thumb can still start a floating joystick wherever it lands.
+      const cx = 127 * u,
+        cy = bottom - 130 * u
+      if (Math.hypot(x - cx, y - cy) <= 72 * u) {
+        d.x = cx
+        d.y = cy
+        d.dx = x - cx
+        d.dy = y - cy
+      }
+      stick = d
+    } else if (!attack && (x >= w * 0.46 || e.pointerType === 'mouse')) attack = d
   })
   function motion(e) {
     for (const d of [attack, stick])
@@ -143,7 +154,12 @@ export function arcade(canvas, c, engine, audio) {
     if (stick?.id === e.pointerId) stick = null
     if (attack?.id === e.pointerId) strike()
   })
-  canvas.addEventListener('pointercancel', clear)
+  function releasePointer(e) {
+    if (stick?.id === e.pointerId) stick = null
+    if (attack?.id === e.pointerId) attack = null
+  }
+  canvas.addEventListener('pointercancel', releasePointer)
+  canvas.addEventListener('lostpointercapture', releasePointer)
   window.addEventListener('keydown', (e) => {
     if (!gameKeys.has(e.code) || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return
     e.preventDefault()
@@ -230,6 +246,15 @@ export function arcade(canvas, c, engine, audio) {
       p.line(trail, white, 1.6 * u)
     }
     ring(g.players[0].p, 0.5, g.canHit() && receive ? lime : ice, '#68faff16')
+    const move = direction()
+    if ((live || g.phase === 'serve') && move.lengthSq() > 0.01) {
+      const at = g.players[0].p
+      const tip = at.clone().addScaledVector(move, 0.89)
+      const wing = V(-move.z, 0, move.x).multiplyScalar(0.13)
+      const base = tip.clone().addScaledVector(move, -0.23)
+      p.line([project(at), project(tip)], lime, 3 * u)
+      p.line([project(base.clone().add(wing)), project(tip), project(base.sub(wing))], lime, 3 * u)
+    }
     if (attack && (receive || (g.phase === 'serve' && !g.server))) {
       const aim = targetFor(command(), !live, g.ball.p.z)
       ring(aim, 0.36, lime, '#d5ff4a42')
@@ -400,7 +425,7 @@ export function arcade(canvas, c, engine, audio) {
       center('轻按空格平抽，长按松开轻吊', x, y - 15 * u, 17)
       center('按住 ↑ 或 ↓ 再按空格打高远或扣杀', x, y + 20 * u, 16)
     } else {
-      center('左侧预判站位，顺着来球方向推杆加速', x, y - 50 * u, 17)
+      center('左侧控制跑位，接球时自动对位', x, y - 50 * u, 17)
       center('右侧轻点平抽，长按松手轻吊', x, y - 15 * u, 17)
       center('上滑高远，下滑扣杀，斜滑控制方向', x, y + 20 * u, 17)
     }
@@ -436,7 +461,11 @@ export function arcade(canvas, c, engine, audio) {
           if (event.id === 'hit') flash = clock
           if (event.type === 'smash') audio.emit('swish')
           notify((event.id === 'hit' ? '你 · ' : '对手 · ') + names[event.type], 0.42)
-        } else clear()
+        } else {
+          // A held key won't emit another keydown when the next rally starts.
+          // Keep its direction (and the captured thumb) until actual release.
+          attack = null
+        }
       }
     }
     scene()

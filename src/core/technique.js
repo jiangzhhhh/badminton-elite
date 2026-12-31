@@ -306,8 +306,8 @@ export function updateMotion(g, i, dt) {
   const a = g.players[i],
     m = a.motion,
     p = localPoint(i, a.p),
-    v = g.phase === 'live' ? localPoint(i, a.vel) : V()
-  advanceStroke(g, i, m, dt)
+    v = g.phase === 'live' || g.phase === 'serve' ? localPoint(i, a.vel) : V()
+  if (g.phase !== 'serve') advanceStroke(g, i, m, dt)
   const t = m.age,
     high = m.style === 'overhead',
     incoming = g.phase === 'live' && g.receiver === i && m.plan

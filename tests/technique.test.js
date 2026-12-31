@@ -191,6 +191,7 @@ test('net lunge rolls onto the leading shoe and pushes away before the next feed
 test('a planted back foot increases drive and a split hop preserves momentum', () => {
   const drive = (lift, hop) => {
     const g = new Match(() => 0.5)
+    g.phase = 'live'
     g.time = 1
     g.receiver = 0
     const a = g.players[0]
