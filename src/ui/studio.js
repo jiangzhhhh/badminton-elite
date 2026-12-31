@@ -153,7 +153,7 @@ export function studio(canvas, ctx, engine, audio) {
     if ((drag?.id === 'orbit' && drag.moved) || zoomGesture?.scene) return
     if (phase === 'feed') {
       p.gradient(0, 110 * u, '#061523dc', '#06152300')
-      p.text('AERIS   /   正手高远球', 25 * u, top + 36 * u, 19, white, 800)
+      p.text('BADMINTON   /   正手高远球', 25 * u, top + 36 * u, 19, white, 800)
       p.button('skip', w - 76 * u, top + 36 * u, 114, '跳过来球', 'next')
       return
     }
@@ -328,8 +328,7 @@ export function studio(canvas, ctx, engine, audio) {
       compact = w < 860 * u
     p.gradient(0, y + 60 * u, '#03121cf0', '#03121c00')
     if (!compact) {
-      p.text('///', 23 * u, y, 24, lime, 900, 'left', 'italic')
-      p.text('AERIS', 61 * u, y, 23, white, 900, 'left', 'italic')
+      p.text('BADMINTON', 22 * u, y, 20, white, 900, 'left', 'italic')
     }
     p.button('mode', compact ? 80 * u : 239 * u, y, 152, title, 'down', 'plain', 40)
     let right = w - 33 * u

@@ -20,36 +20,12 @@ function sunlight(p, view) {
   p.g.restore()
 }
 
-function logo(p, x, y, tiny) {
-  const c = p.g,
-    u = p.u
-  c.save()
-  c.translate(x, y)
-  c.scale(u, u)
-  c.fillStyle = lime
-  c.fill(new Path2D('M0 12 L20 -14 H29 L10 12Z M16 12L30 -7L33 2L25 12Z M29 12L34 5L37 12Z'))
-  c.restore()
-  if (!tiny) {
-    c.save()
-    c.translate(x + 46 * u, y)
-    c.transform(1, 0, -0.18, 1, 0, 0)
-    c.font = '900 ' + 25 * u + 'px Arial, sans-serif'
-    c.textAlign = 'left'
-    c.textBaseline = 'middle'
-    c.fillStyle = white
-    c.lineWidth = 0.75 * u
-    c.strokeStyle = white
-    c.strokeText('AERIS', 0, 0)
-    c.fillText('AERIS', 0, 0)
-    c.restore()
-  }
-}
 function header(p, game, ui) {
   const { w, u, pad, tiny, short } = p
   const top = p.top + (short ? 11 : 18) * u
   const curve = short ? 38 : 42
-  logo(p, pad, top, tiny)
-  const x = pad + (tiny ? 52 : 143) * u
+  if (!tiny) p.text('BADMINTON', pad, top, 20, white, 800, 'left', 'italic')
+  const x = pad + (tiny ? 0 : 143) * u
   p.line(
     [
       [x, top - 11 * u],

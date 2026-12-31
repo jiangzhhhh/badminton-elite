@@ -233,8 +233,7 @@ export function coach(canvas, ctx, engine, audio) {
       room = w / u
     p.gradient(0, y + 58 * u, '#04121ef0', '#04121e00')
     if (room > 840) {
-      p.text('///', 22 * u, y, 24, lime, 900, 'left', 'italic')
-      p.text('AERIS', 60 * u, y, 23, white, 900, 'left', 'italic')
+      p.text('BADMINTON', 22 * u, y, 20, white, 900, 'left', 'italic')
     }
     p.button('mode', (room > 840 ? 235 : 86) * u, y, 152, '正手高远球', 'down', 'plain', 41)
     if (phase === 'demo') return

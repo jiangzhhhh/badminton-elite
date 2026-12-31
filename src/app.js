@@ -65,15 +65,13 @@ function welcome(message = '') {
   context.fillRect(0, 0, w, h)
   context.save()
   context.translate(w * 0.5, h * 0.5)
-  context.fillStyle = '#d5ff4a'
-  context.fill(new Path2D('M-21 0L5 -33H17L-8 0ZM-1 0L18 -24L22 -13L10 0ZM15 0L23 -9L26 0Z'))
   context.textAlign = 'center'
   context.fillStyle = '#f6ffff'
   context.font = 'italic 900 25px sans-serif'
-  context.fillText('AERIS', 0, 32)
+  context.fillText('BADMINTON', 0, 8)
   if (message) {
     context.font = '16px system-ui'
-    context.fillText(message, 0, 86, w * 0.91)
+    context.fillText(message, 0, 54, w * 0.91)
   }
   context.restore()
 }

@@ -1,8 +1,8 @@
-# AERIS 羽境
+# BADMINTON
 
-## 4.14.0 · 街机羽毛球
+## 4.14.1 · 羽毛球单打
 
-[开始比赛](https://jiangzhhhh.github.io/badminton-elite/?v=4.14.0) · [离线版](https://jiangzhhhh.github.io/badminton-elite/releases/4.14.0/AERIS-4.14.0.zip)
+[开始比赛](https://jiangzhhhh.github.io/badminton-elite/?v=4.14.1) · [离线版](https://jiangzhhhh.github.io/badminton-elite/releases/4.14.1/BADMINTON-4.14.1.zip)
 
 横屏打开就是一场单打，先拿 11 分获胜。左侧网柱挂着 LED 计分屏，左边青色数字是你的分数，右边橙色数字是对手的分数。看准对手的位置，把球打向空当。
 
@@ -23,13 +23,13 @@
 - 底线镜头在发球时拉近，网前对拉时进一步推近。遇到高远球或球员退向后场时，镜头自动拉远。按住选点时镜头锁定，松开后恢复跟随。
 - 双指轻点或鼠标右键暂停，轻点继续。比赛结束后轻点再来一局。
 
-保留旧版的 [动作实验室](https://jiangzhhhh.github.io/badminton-elite/?mode=coach&v=4.14.0) 和 [快照编辑器](https://jiangzhhhh.github.io/badminton-elite/?mode=studio&v=4.14.0)。
+保留旧版的 [动作实验室](https://jiangzhhhh.github.io/badminton-elite/?mode=coach&v=4.14.1) 和 [快照编辑器](https://jiangzhhhh.github.io/badminton-elite/?mode=studio&v=4.14.1)。
 
-![AERIS 街机羽毛球横屏比赛](media/match.jpg)
+![BADMINTON 横屏比赛](media/match.jpg)
 
 ## 旧版训练入口
 
-**[进入正手高远球实验室](https://jiangzhhhh.github.io/badminton-elite/?mode=coach&v=4.14.0)**　·　[自由对练](https://jiangzhhhh.github.io/badminton-elite/?mode=rally&v=3.2.0)　·　[正手发球](https://jiangzhhhh.github.io/badminton-elite/?mode=serve&v=3.2.0)　·　[下载离线版](https://jiangzhhhh.github.io/badminton-elite/releases/3.2.0/AERIS-3.2.0.zip)
+**[进入正手高远球实验室](https://jiangzhhhh.github.io/badminton-elite/?mode=coach&v=4.14.1)**　·　[自由对练](https://jiangzhhhh.github.io/badminton-elite/?mode=rally&v=3.2.0)　·　[正手发球](https://jiangzhhhh.github.io/badminton-elite/?mode=serve&v=3.2.0)　·　[下载离线版](https://jiangzhhhh.github.io/badminton-elite/releases/3.2.0/AERIS-3.2.0.zip)
 
 ## 3.2.0 · 跟着运动员做实验
 

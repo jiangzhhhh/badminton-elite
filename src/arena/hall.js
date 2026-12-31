@@ -276,7 +276,7 @@ function architecture(scene, roof) {
   for (const x of [-5.9, 0, 5.9]) {
     frame.block(deep, x, 0.36, -4.78, 3.82, 0.72, 0.127)
     lit.block(0x499a95, x, 0.686, -4.705, 3.78, 0.021, 0.02)
-    if (x === 0) word(scene, 'A E R I S', V(x, 0.39, -4.69), 2.78, 0.34, 0, '#7eb3bf')
+    if (x === 0) word(scene, 'BADMINTON', V(x, 0.39, -4.69), 2.78, 0.34, 0, '#7eb3bf')
     else
       for (let i = -5; i <= 5; i++) {
         const t = 0.14 - 0.017 * Math.abs(i)
@@ -290,7 +290,7 @@ function architecture(scene, roof) {
         )
       }
   }
-  word(scene, 'A E R I S    /    0 1', V(12.235, 0.78, 0), 5.4, 0.62, -Math.PI / 2, '#89babe')
+  word(scene, 'BADMINTON', V(12.235, 0.78, 0), 5.4, 0.62, -Math.PI / 2, '#89babe')
   // A single-sided glass return just outside the sideline lens.
   frame.block(steel, 0, 0.65, 11.65, 25, 1.3, 0.22)
   for (const x of columns) frame.block(deep, x, 4.2, 11.65, 0.15, 8.4, 0.22)
