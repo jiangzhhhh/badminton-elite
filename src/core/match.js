@@ -82,7 +82,18 @@ export class Match {
   }
   input(cmd) {
     if (this.phase === 'serve' && !this.server) this.hit(0, cmd)
-    else if (this.swingOpen) this.buffer = { ...cmd }
+    else if (this.swingOpen) {
+      this.buffer = { ...cmd }
+      const m = this.players[0].motion
+      // With enough preparation, intercept a descending clear higher on the
+      // same trajectory. Late gestures still get the ordinary contact window.
+      if (m.plan?.style === 'overhead' && this.beat - this.time > 0.34 && !m.takeoff) {
+        const early = descend(this.flight, 2.58).t
+        this.contactAt =
+          cmd.type === 'smash' ? clamp(early, this.beat - 0.108, this.beat - 0.038) : this.beat - 0.038
+        m.plan.point = sample(this.flight, this.contactAt).p.clone()
+      }
+    }
   }
   hit(i, cmd) {
     const a = this.players[i],
@@ -145,8 +156,9 @@ export class Match {
       this.beat = f.duration
     } else this.beat = bestTime
     this.last = { type, i, quality }
+    this.contactAt = this.beat - (this.receiver ? 0 : 0.038)
     strikeMotion(a, i, p, type)
-    planReception(runner, this.receiver, this.goal, sample(f, this.beat - (this.receiver ? 0 : 0.038)).p)
+    planReception(runner, this.receiver, this.goal, sample(f, this.contactAt).p)
     this.events.push({ id: i ? 'opponent' : 'hit', quality, type })
   }
   canHit() {
@@ -181,7 +193,9 @@ export class Match {
     v.multiplyScalar(8).clampLength(0, limit)
     const delay = chasing ? (i ? this.reaction : 0.095 * (1 - aligned)) : manual ? 0 : 0.23
     if (this.time < delay) v.set(0, 0, 0)
-    a.vel.add(v.sub(a.vel).clampLength(0, dt * 25))
+    // A scissor kick can reorient the body, but cannot steer its flight.
+    if (a.motion.takeoff) a.vel.copy(a.motion.takeoff.velocity)
+    else a.vel.add(v.sub(a.vel).clampLength(0, dt * 25))
     a.p.addScaledVector(a.vel, dt)
     a.p.x = -sign(i) * clamp(-sign(i) * a.p.x, 0.42, 6.64)
     a.p.z = clamp(a.p.z, -2.94, 2.94)
@@ -206,6 +220,14 @@ export class Match {
     this.hit(1, { type, side, charge: r() })
   }
   step(dt, stick) {
+    // Split at scheduled string contact so a fast racket carries through
+    // the hit instead of losing a frame to the simulation tick boundary.
+    const before = this.contactAt - this.time
+    if (this.phase === 'live' && (this.receiver || this.buffer) && before > 1e-8 && dt - before > 1e-8) {
+      this.step(before, stick)
+      this.step(dt - before, stick)
+      return
+    }
     this.elapsed += dt
     if (this.phase === 'point' || this.phase === 'over') for (const i of [0, 1]) updateMotion(this, i, dt)
     if (this.phase === 'point') {
@@ -227,7 +249,7 @@ export class Match {
         this.ai()
         return
       }
-      if (!this.receiver && this.buffer && this.time >= this.beat - 0.038) {
+      if (!this.receiver && this.buffer && this.time >= this.contactAt) {
         this.hit(0, this.buffer)
         return
       }

@@ -426,7 +426,7 @@ export function athlete(scene, rival = false, ghost = false) {
       orient(calf, knee, ankle, ref)
       foot.position.copy(ankle)
       foot.rotation.order = 'YXZ'
-      foot.rotation.y = body.pelvisYaw * 0.66 + (i ? -0.32 : 0.33)
+      foot.rotation.y = body.footYaw?.[i] ?? (body.pelvisYaw * 0.66 + (i ? -0.32 : 0.33))
       foot.rotation.z = -clamp(ankle.y - 0.088, 0, 0.32) * 0.75
       const [shoulder, elbow, wrist] = i === 0 ? body.arm : body.off
       const [upper, lower] = arms[i]

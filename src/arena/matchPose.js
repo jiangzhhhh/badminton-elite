@@ -4,25 +4,51 @@ import { localPoint } from '../core/technique.js'
 
 // Swing directions are relative to the hitting shoulder, in the right-handed
 // player's court frame. The racket lags behind the leading elbow.
-function overhead(t, shot) {
-  const drive = smooth(t, -0.265, -0.098),
-    lead = smooth(t, -0.18, -0.065)
-  const elbow = mix(V(-0.3, -0.028, 0.105), V(0.245, 0.205, 0.065), drive).normalize()
-  const fore = mix(V(-0.1, 0.97, 0.22), V(-0.88, 0.21, 0.36), lead).normalize()
-  const hand = elbow.clone().multiplyScalar(UPPER).addScaledVector(fore, LOWER)
-  const shaft = mix(V(0.16, 0.96, 0.22), V(-0.87, -0.33, 0.32), lead).normalize()
+function overhead(t, shot, m) {
   const drop = shot === 'drop'
+  const drive = smooth(t, -0.236, -0.064)
+  // Sweep the upper arm through an arc. Normalizing a linear mix of
+  // nearly opposite vectors would snap the elbow through mid-swing.
+  const angle = lerp(-1.68, 0.94, drive)
+  const elbow = V(Math.sin(angle), Math.cos(angle), 0.36 + 0.46 * Math.sin(drive * Math.PI)).normalize()
+  const lag = clamp(m.spineSpeed / 6)
+  const fold = smooth(t, -0.191, -0.083)
+  const fore = V(-0.1 - 0.81 * fold, 0.96 - 0.76 * fold, 0.27 + 0.13 * lag).normalize()
+  const hand = elbow.clone().multiplyScalar(UPPER).addScaledVector(fore, LOWER)
+  const extension = smooth(t, -0.093, 0.006)
   return {
     hand,
-    shaft,
-    pole: elbow,
-    extension: smooth(t, -0.098, 0),
-    turn: -1.23 + 1.32 * smooth(t, -0.205, 0.005) + 0.67 * smooth(t, 0, 0.19),
+    pole: elbow.clone().lerp(V(0.48, -0.38, 0.88), smooth(t, -0.117, -0.057)),
+    extension,
+    turn: -1.23 + 1.39 * m.torsion + 0.52 * smooth(t, 0.002, 0.184),
     free: mix(V(0.32, 0.49, -0.09), V(0.3, -0.26, 0.18), drive),
-    finish: drop ? V(0.48, -0.13, -0.24) : V(0.24, -0.4, -0.37),
-    finishShaft: drop ? V(0.87, -0.41, -0.23) : V(0.13, -0.65, -0.75),
-    follow: smooth(t, 0, shot === 'smash' ? 0.145 : 0.205),
+    finish: drop ? V(0.48, -0.13, -0.24) : V(0.29, -0.35, -0.38),
+    follow: smooth(t, -0.004, shot === 'smash' ? 0.228 : 0.252),
+    lag,
   }
+}
+
+// In the shoulder frame the racket drops behind the accelerating hand.
+// Match angular velocity on both sides of impact, then dissipate it over
+// the follow-through. The forward arc passes above the head.
+function whip(t, shot, dir, lag) {
+  const angle = Math.atan2(dir.x, dir.y)
+  const drop = shot === 'drop'
+  const back = drop ? -1.54 : -1.97
+  const start = drop ? -0.121 : -0.092
+  const wind = smooth(t, -0.226, start)
+  const rest = 0.16 + (back - 0.16) * wind - 0.15 * lag * wind
+  const phase = clamp(1 - t / start)
+  const exponent = shot === 'smash' ? 2.45 : 2
+  const speed = (exponent * (angle - back)) / -start
+  const finish = drop ? 1.92 : 2.77
+  const duration = (3 * (finish - angle)) / Math.max(speed, 1)
+  const end = 1 - (1 - clamp(t / duration)) ** 3
+  const tilt = t < 0 ? lerp(rest, angle, phase ** exponent) : lerp(angle, finish, end)
+  const z = lerp(lerp(0.22, 0.4, wind), dir.z, phase * phase * (3 - 2 * phase))
+  const lateral = lerp(z, drop ? -0.31 : -0.73, smooth(t, 0, 0.18))
+  const radius = Math.sqrt(Math.max(0, 1 - lateral * lateral))
+  return V(radius * Math.sin(tilt), radius * Math.cos(tilt), lateral)
 }
 function compact(style, t, side, shot) {
   const serve = style === 'serve',
@@ -53,11 +79,12 @@ export function matchPose(game, i, charging) {
     high = m.style === 'overhead'
   const side = high || serving || target.z > pos.z - 0.14 ? 1 : -1
   const shot = m.plan ? game.buffer?.type : m.shot
-  const stroke = high ? overhead(t, shot) : compact(m.style, t, side, shot)
+  const stroke = high ? overhead(t, shot, m) : compact(m.style, t, side, shot)
   const load = m.load
   const bend = 0.069 + 0.09 * m.reach - 0.043 * load * stroke.extension * (1 - stroke.follow)
   const lean = lerp(0.18, high ? -0.123 + 0.44 * smooth(t, -0.165, 0.166) : 0.25 + 0.24 * m.reach, load)
   const turn = lerp(-0.18 - 0.74 * (m.retreat ?? 0), stroke.turn, load)
+  pos.z += m.weight
   pos.x -= 0.105 * (m.check ?? 0)
   const f = {
     p: pos,
@@ -104,17 +131,17 @@ export function matchPose(game, i, charging) {
   const contact = ray.addScaledVector(direction, -SHAFT)
   const { extension, follow } = stroke
   const movingHand = stroke.hand.lerp(contact, extension).lerp(stroke.finish, follow)
+  if (high) movingHand.x += 0.146 * Math.sin(Math.PI * follow)
   const wrist = mix(V(0.4, -0.115, 0.135), movingHand, load).add(b.r)
-  // Pass over the shoulder on the way up instead of interpolating
-  // directly through the head from a dropped racket to contact.
-  const shaft = stroke.shaft.lerp(direction, extension)
-  if (high) shaft.addScaledVector(V(0, 1, 0.16), 0.97 * Math.sin(Math.PI * extension))
-  shaft.lerp(stroke.finishShaft, follow).normalize()
+  const shaft = high
+    ? whip(t, shot, direction, stroke.lag)
+    : stroke.shaft.lerp(direction, extension).lerp(stroke.finishShaft, follow).normalize()
   const d = mix(V(0.6, 0.76, 0.22), shaft, load).normalize()
   const pole = mix(V(-0.3, -0.52, 1), stroke.pole, load).lerp(V(0.14, -0.45, 0.81), follow)
   const off = mix(V(0.335, -0.19, -0.15), stroke.free, load).add(b.l)
   if (serving) off.copy(target)
   if (charging && game.receiver === i && game.phase === 'live') wrist.y += 0.06 * (1 - load)
   const normal = V(1, shot === 'smash' ? -0.28 : 0.16, -0.8 * (1 - extension) * load + 0.64 * follow * load)
+  b.footYaw = [...m.footYaw]
   return rig(b, wrist, d, normal, off, pole)
 }

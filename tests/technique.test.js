@@ -19,9 +19,20 @@ function rally(type, queue = true) {
   const frames = []
   for (let k = 0; k < 400; k++) {
     if (queue && g.swingOpen && !g.buffer) g.input(gesture(0, 45, 0.3))
-    g.step(1 / 180)
+    // Sample the exact instant of impact, before the follow-through.
+    const remaining = g.contactAt - g.time
+    const dt = !g.receiver && remaining > 1e-8 ? Math.min(1 / 180, remaining) : 1 / 180
+    g.step(dt)
     const { phase, step, age, point } = g.players[0].motion
-    frames.push({ phase, step, age, point, pose: matchPose(g, 0, false) })
+    frames.push({
+      phase,
+      step,
+      age,
+      point,
+      dt,
+      height: g.players[0].motion.height,
+      pose: matchPose(g, 0, false),
+    })
     if (g.phase === 'point' || (g.receiver && age > 0.42)) break
   }
   return frames
@@ -45,13 +56,13 @@ test('overhead sequence turns the hips first, drops the racket, and exchanges fe
   const set = at(-0.38),
     drive = at(-0.177),
     lead = at(-0.1),
-    land = at(0.17)
+    land = at(0.26)
   assert.ok(frames.some((f) => f.step === 'crossover'))
   assert.ok(set.twist < -1 && set.off[2].y > set.neck.y && set.bat.d.y > 0.85)
   assert.ok(drive.pelvisYaw > drive.twist + 0.35)
   assert.ok(lead.arm[1].x > lead.r.x && lead.bat.p.x < lead.arm[1].x)
   assert.ok(set.feet[1].x < set.feet[0].x)
-  assert.ok(at(0).air && land.feet[1].x > land.feet[0].x)
+  assert.ok(at(0).air && !land.air && land.feet[1].x > land.feet[0].x)
 })
 test('front court uses a check step, right leg lunge and compact net stroke', () => {
   const frames = rally('drop')
@@ -61,10 +72,13 @@ test('front court uses a check step, right leg lunge and compact net stroke', ()
   assert.ok(contact.pose.feet[1].x - contact.pose.feet[0].x > 0.7)
   assert.ok(!frames.some((f) => f.step === 'scissor'))
 })
-test('waiting without a shot retains the preparation but does not trigger a jump or swing', () => {
+test('without input only the preparatory split step may leave the ground', () => {
   const frames = rally('clear', false)
   assert.ok(frames.some((f) => f.phase === 'racketUp'))
-  assert.ok(!frames.some((f) => f.pose.air || f.phase === 'contact' || f.phase === 'follow'))
+  assert.ok(frames.some((f) => f.step === 'split' && f.pose.air))
+  assert.ok(
+    !frames.some((f) => (f.pose.air && f.step !== 'split') || f.phase === 'contact' || f.phase === 'follow')
+  )
 })
 test('the rig respects bone lengths and meets the shuttle on representative strokes', () => {
   for (const type of ['clear', 'drive', 'drop', 'smash']) {
@@ -95,5 +109,50 @@ test('the far player prepares with the same racket arm and settles after the ral
   for (const a of g.players) {
     assert.equal(a.motion.step, 'stance')
     assert.equal(a.motion.phase, 'ready')
+  }
+})
+
+test('a jumping smash accelerates from hips to racket and carries through contact', () => {
+  const f = rally('clear')
+  const peaks = Array(5).fill(0),
+    times = peaks.slice()
+  for (let n = 1; n < f.length; n++) {
+    const { pose: b, age, dt } = f[n],
+      a = f[n - 1].pose
+    if (age < -0.295 || age > 0.16) continue
+    const motion = [
+      Math.abs(b.pelvisYaw - a.pelvisYaw),
+      Math.abs(b.twist - a.twist),
+      b.arm[1].distanceTo(a.arm[1]),
+      b.arm[2].distanceTo(a.arm[2]),
+      b.bat.p.distanceTo(a.bat.p),
+    ]
+    motion.forEach((value, j) => {
+      if (value / dt > peaks[j]) {
+        peaks[j] = value / dt
+        times[j] = age
+      }
+    })
+  }
+  for (let k = 1; k < 5; k++) assert.ok(times[k] > times[k - 1], times.join(','))
+  assert.ok(Math.abs(times[4]) < 0.024)
+  assert.ok(peaks[4] > 2 * peaks[3])
+  const first = f.find((s) => s.age >= -0.205),
+    last = f.find((s) => s.age >= -0.155)
+  assert.ok(last.pose.arm[1].x > first.pose.arm[1].x && last.pose.bat.p.x < first.pose.bat.p.x)
+  const air = f.filter((s) => s.step === 'scissor')
+  assert.ok(air.length / 180 > 0.4)
+  assert.ok(Math.max(...air.map((s) => s.height)) > 0.225)
+})
+test('planted shoes remain fixed through changes of direction', () => {
+  for (const type of ['clear', 'drive', 'drop', 'smash']) {
+    const f = rally(type)
+    for (let n = 1; n < f.length; n++) {
+      for (const k of [0, 1]) {
+        const a = f[n - 1].pose.feet[k],
+          b = f[n].pose.feet[k]
+        if (a.y < ANKLE + 1e-6 && b.y < ANKLE + 1e-6) assert.ok(a.distanceTo(b) < 0.001)
+      }
+    }
   }
 })
