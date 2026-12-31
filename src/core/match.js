@@ -253,6 +253,17 @@ export class Match {
     const impact = clamp((deltaV - 3) / 42, 0.12, 1)
     strikeMotion(a, i, p, type)
     a.motion.impact = impact
+    // Preserve the outgoing guard before the new plan replaces its point
+    // and swing. Only sample on an interrupted recovery, never per draw.
+    const old = runner.motion
+    if (old.phase === 'recover' && old.load > 0) {
+      const pose = matchPose(this, this.receiver, false)
+      old.exit = {
+        time: 0, duration: Math.min(0.145, this.beat * 0.45),
+        hand: pose.arm[2].clone().sub(pose.r), off: pose.off[2].clone().sub(pose.l),
+        shaft: pose.bat.d, twist: pose.twist,
+      }
+    }
     planReception(runner, this.receiver, this.goal, sample(f, this.contactAt).p, choice)
     if (i && f.over && this.nextTarget) {
       const target = this.nextTarget

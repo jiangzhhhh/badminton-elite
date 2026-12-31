@@ -15,6 +15,7 @@ export function chooseStroke(depth, height, lane, lateral, spare) {
     (1 - smooth(height, 1.78, 2.1))
   return {
     style, backhand,
+    pressure: 1 - smooth(spare, 0.08, 0.42),
     forward: rear ? 0.27 : 0.55 + 0.4 * space,
     across: rear ? -0.77 : backhand ? -0.44 : 0.24,
   }

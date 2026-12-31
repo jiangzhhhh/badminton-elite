@@ -308,14 +308,19 @@ function racketThumb(c) {
   digit(s, c.skin, V(), V(0.003, 0.023, 0.021), V(-0.019, 0.018, 0.038), 0.013)
   return s
 }
-function racket(c) {
+function racket(c, material, parent) {
   // Local Y points up the shaft, local Z is the face normal.
   const s = new Shapes()
   s.tube(ink, V(0, -0.085), V(0, 0.106), 0.017, 0.014)
     .tube(white, V(0, -0.096), V(0, -0.08), 0.021)
     .tube(c.pop, V(0, 0.086), V(0, 0.119), 0.017, 0.008)
-    .tube(0xc9deeb, V(0, 0.11), V(0, SHAFT - 0.11), 0.006, 0.0048)
-    .tube(c.panel, V(0, 0.29), V(0, 0.41), 0.006)
+  const start = s.xyz.length / 3
+  for (let i = 0; i < 8; i++) {
+    const y = 0.11 + 0.04 * i
+    s.tube(i < 5 ? 0xc9deeb : c.panel, V(0, y), V(0, y + 0.04), 0.0058)
+  }
+  const end = s.xyz.length / 3
+  s
     .ring(ink, V(0, SHAFT), LONG, 0.009, V(WIDE / LONG, 1, 1), null, 48)
     .ring(c.pop, V(0, SHAFT, 0.003), LONG, 0.005, V(WIDE / LONG, 1, 1), null, 48)
     .ring(c.pop, V(0, SHAFT, -0.004), LONG, 0.005, V(WIDE / LONG, 1, 1), null, 48)
@@ -325,7 +330,21 @@ function racket(c) {
     s.block(white, WIDE * n, SHAFT, 0, 0.0016, LONG * 2 * k, 0.0012)
     s.block(white, 0, SHAFT + LONG * n, 0, WIDE * 2 * k, 0.0016, 0.0012)
   }
-  return s
+  const mesh = s.build(material, parent)
+  // Animate only the shaft vertices. Shadows share the bent geometry.
+  const positions = mesh.geometry.attributes.position
+  const base = positions.array.slice(start * 3, end * 3)
+  let previous = 0
+  mesh.flex = amount => {
+    if (previous === amount) return
+    previous = amount
+    for (let i = start; i < end; i++) {
+      const u = clamp((positions.getY(i) - 0.11) / 0.32)
+      positions.setZ(i, base[(i - start) * 3 + 2] + 4 * u * (1 - u) * amount)
+    }
+    positions.needsUpdate = true
+  }
+  return mesh
 }
 function shadow(parent, alpha) {
   const mat = new T.ShaderMaterial({
@@ -377,7 +396,7 @@ export function athlete(scene, rival = false, ghost = false) {
   const torso = jersey(c).build(mat, group),
     short = shorts(c).build(mat, group)
   const head = face(c, rival).build(mat, group),
-    bat = racket(c).build(mat, group),
+    bat = racket(c, mat, group),
     hand = rightHand(c).build(mat, group)
   const thumb = racketThumb(c).build(mat, hand)
   thumb.position.set(0.029, -0.006, -0.009)
@@ -443,11 +462,13 @@ export function athlete(scene, rival = false, ghost = false) {
       // with the elbow plane, even when the wrist points along the shoulders.
       const hinge = i ? diff(elbow, shoulder).cross(diff(wrist, elbow)).normalize() : body.side
       orient(lower, elbow, wrist, hinge)
+      if (!i && body.roll) lower.rotateY(body.roll)
       const shade = feetShadows[i]
       shade.position.set(ankle.x + 0.04, 0.007, ankle.z)
       shade.scale.set(0.63, 0.39, 1)
       shade.material.uniforms.alpha.value = 0.81 * clamp(1 - (ankle.y - 0.088) * 4.15)
     }
+    bat.flex(body.flex ?? 0)
     bat.position.copy(body.arm[2])
     bat.quaternion.copy(frame(body.bat.across, body.bat.d, body.bat.n))
     // Grip centre is the end of the IK chain. The thumb runs towards

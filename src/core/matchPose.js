@@ -12,24 +12,26 @@ import { localPoint } from './technique.js'
 // player's court frame. The racket lags behind the leading elbow.
 function overhead(t, shot, m) {
   const drop = shot === 'drop'
-  const drive = smooth(t, -0.236, -0.064)
+  const rush = m.pressure ?? 0
+  const drive = smooth(t, -0.213, -0.062)
   // Sweep the upper arm through an arc. Normalizing a linear mix of
   // nearly opposite vectors would snap the elbow through mid-swing.
-  const angle = lerp(-1.68, 0.94, drive)
+  const angle = lerp(-1.49 + 0.46 * rush, 0.98, drive)
   const elbow = V(Math.sin(angle), Math.cos(angle), 0.36 + 0.46 * Math.sin(drive * Math.PI)).normalize()
   const lag = clamp(m.spineSpeed / 6)
-  const fold = smooth(t, -0.191, -0.083)
+  const fold = smooth(t, -0.184, -0.089) * (1 - 0.35 * rush)
   const fore = V(-0.1 - 0.52 * fold, 0.96 - 0.76 * fold, 0.27 + 0.13 * lag).normalize()
   const hand = elbow.clone().multiplyScalar(UPPER).addScaledVector(fore, LOWER)
-  const extension = smooth(t, -0.132, 0)
+  const extension = smooth(t, -0.119, 0)
   return {
     hand,
     pole: elbow.clone().lerp(V(0.48, -0.38, 0.88), smooth(t, -0.117, -0.057)),
     extension,
-    turn: -1.23 + 1.39 * m.torsion + 0.52 * smooth(t, 0.002, 0.184),
-    free: mix(V(0.36, 0.49, -0.14), V(0.24, -0.32, 0.14), smooth(t, -0.19, -0.012)),
-    finish: drop ? V(0.48, -0.13, -0.24) : V(0.22, -0.30, -0.505),
-    follow: smooth(t, 0, shot === 'smash' ? 0.246 : 0.252),
+    turn: -1.23 + 1.39 * m.torsion + 0.63 * smooth(t, 0.002, 0.153)
+      - 0.37 * smooth(t, 0.166, 0.39) + rush * 0.28 * (1 - extension),
+    free: mix(V(0.48, 0.46, -0.12), V(0.18, -0.24, 0.22), smooth(t, -0.236, -0.035)),
+    finish: drop ? V(0.48, -0.13, -0.24) : V(0.18, -0.405, -0.40),
+    follow: smooth(t, 0, shot === 'smash' ? 0.208 : 0.242),
     lag,
   }
 }
@@ -236,19 +238,28 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   const lateral = m.drive.z * moving
   const netReach = m.style === 'net' ? m.reach * load : 0
   const drive = m.loadAxis.clone().multiplyScalar(moving)
-  const readyLoad = Math.max(m.prepareSplit, m.split)
+  const balance = m.balance
+  const readyLoad = Math.max(m.prepareSplit, m.split, balance.guard.value * (1 - load))
+  const reset = high ? smooth(t, 0.15, 0.32) : 0
+  const land = smooth(m.landing, 0, 0.067) * (1 - smooth(m.landing, 0.07, 0.265))
+    * (m.touchdown ?? 0)
   const bend = 0.069 + 0.09 * m.reach - 0.043 * load * stroke.extension * (1 - stroke.follow)
   const arch = high ? smooth(t, -0.31, -0.148) * (1 - smooth(t, -0.146, -0.004)) : 0
   const overheadLean = -0.117 - 0.25 * arch + 0.55 * smooth(t, -0.135, 0.117)
   // The shoulders trail a braking hip and come forward as the leg drives.
-  const lean = 0.24 * moving * Math.max(0, m.drive.x) + 0.10 * drive.x
+  const lean = 0.17 * land + 0.24 * moving * Math.max(0, m.drive.x) + 0.10 * drive.x
     + 0.12 * readyLoad + 0.12 * netReach - 0.22 * m.push + 0.14 * sag + 0.037 * idle.lean
     + lerp(0.18 + 0.084 * (m.retreat ?? 0), back ? -0.08 : high ? overheadLean : 0.25 + 0.24 * m.reach, load)
-  const turn = -0.69 * lateral - 0.80 * gait + 0.06 * idle.shift
+  const carry = m.exit ? (1 - smooth(m.exit.time, 0, m.exit.duration)) * smooth(-t, 0.075, 0.165) : 0
+  let turn = -0.69 * lateral - 0.80 * gait + 0.06 * idle.shift
     + lerp(-0.18 - 1.03 * (m.retreat ?? 0), stroke.turn, load)
+  if (carry) turn = lerp(turn, m.exit.twist, carry)
   // Sit over the back shoe, drive the hips under the shoulders and
   // keep the upper body moving forward while the legs switch.
   if (high) pos.x += load * (-0.105 * (1 - smooth(t, -0.36, -0.21)) + 0.062 * arch)
+  const shift = smooth(Math.abs(t), 0.04, 0.16)
+  pos.x += balance.x.value * shift
+  pos.z += balance.z.value * shift
   pos.z += m.weight + 0.048 * idle.shift
   pos.x -= 0.105 * (m.check ?? 0) + 0.08 * m.push
   pos.addScaledVector(m.drive, 0.064 * moving)
@@ -286,6 +297,15 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   if (contactWeight) {
     b = reachCork(f, b, target, [b.lean, bend, b.twist, raise, m.hip, sideBend], contactWeight, swing)
   }
+  // Glide the shoulder girdle over the rib cage. The racket shoulder
+  // retracts during preparation, then reaches forward, while the other
+  // shoulder folds back. The last centimetres belong to contact IK.
+  const elevation = high || back ? load * (1 - stroke.follow) : 0
+  const glide = elevation * (1 - contactWeight)
+  const release = smooth(t, -0.165, -0.043)
+  b.r.addScaledVector(b.front, glide * lerp(-0.036, 0.048, release))
+    .addScaledVector(b.spine, glide * (0.012 + 0.026 * release))
+  b.l.addScaledVector(b.front, glide * lerp(0.035, -0.024, release))
   const rescue = saveWeight(m.save)
   if (rescue) b = saveTrunk(f, b, m.save, rescue)
   // A bent arm can still put the strings on the cork. Keep the shaft off
@@ -329,11 +349,14 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
     movingHand.x += 0.18 * Math.sin(Math.PI * follow)
     movingHand.y -= 0.085 * Math.sin(Math.PI * follow)
   }
+  // Unwind into a forward guard after the cross-body finish.
+  movingHand.lerp(V(0.39, -0.08, -0.11), reset)
   const wrist = mix(V(0.4, -0.115, 0.135), movingHand, load).add(b.r)
   const shaft = high
     ? whip(t, shot, direction, stroke.lag)
     : stroke.shaft.lerp(direction, back && t < 0 ? smooth(t, -0.03, 0) : extension).lerp(stroke.finishShaft, follow).normalize()
   const d = mix(V(0.6, 0.76, 0.22), shaft, load).normalize()
+  d.lerp(V(0.76, 0.62, -0.15), reset * load).normalize()
   // Perturb the grip before IK. The planted feet and the non-racket
   // hand holding the shuttle retain their world-space targets.
   wrist.y += 0.021 * idle.grip - 0.092 * sag
@@ -354,6 +377,8 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   } else if (!frontBack) off.lerp(stroke.free, load)
   // Use the free arm for balance, drawing it behind the last net stride.
   off.x += 0.78 * gait - 0.12 * m.push - 0.22 * netReach
+  off.z -= 0.16 * land + 0.09 * reset * load
+  off.x += 0.09 * land
   off.z -= 0.16 * run + 0.20 * readyLoad
   off.y += 0.12 * run + 0.11 * netReach + 0.095 * readyLoad
   if (frontBack) {
@@ -377,6 +402,10 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   d.lerp(V(0.79, 0.55, 0.15), 0.72 * guard).normalize()
   wrist.y += 0.09 * run + 0.105 * readyLoad
   wrist.z += 0.085 * run
+  const intercept = balance.guard.value * (1 - load)
+  wrist.x += 0.072 * intercept
+  wrist.z -= 0.12 * intercept
+  d.lerp(V(0.52, 0.84, -0.07), intercept * 0.65).normalize()
   if (serving) off.lerp(target, 1 - smooth(t, -0.13, -0.025))
   if (charging && game.receiver === i && game.phase === 'live') wrist.y += 0.06 * (1 - load)
   const normal = V(1, shot === 'smash' ? -0.28 : 0.16, -0.8 * (1 - extension) * load + 0.64 * follow * load)
@@ -392,11 +421,18 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
       : smooth(Math.abs(t), 0.008, high ? 0.075 : 0.11)
     const blend = load * (1 - release)
     const span = soft ? 0.14 : high ? 1.85 : back ? 1.47 : 1.15
-    const angle = span * Math.tanh(t * swing.speed / (SHAFT * span))
+    // Check the forward arc after impact while the shuttle clears the frame.
+    const arcTime = high && t > 0 ? t / (1 + 12 * t) : t
+    const angle = span * Math.tanh(arcTime * swing.speed / (SHAFT * span))
     const across = V().crossVectors(direction, swing.normal).normalize()
     const arc = direction.clone().applyAxisAngle(across, angle)
     d.lerp(arc, blend).normalize()
     if ((!high && !back) || soft) wrist.lerp(target.clone().addScaledVector(direction, -SHAFT), blend)
+  }
+  if (carry && !rescue) {
+    wrist.lerp(b.r.clone().add(m.exit.hand), carry)
+    off.lerp(b.l.clone().add(m.exit.off), carry)
+    d.lerp(m.exit.shaft, carry).normalize()
   }
   if (rescue) {
     const { dir, dive } = m.save
@@ -420,8 +456,8 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   b.footPitch = m.pitch.map((angle, k) => anklePitch(b.legs[k], b.footYaw[k], angle))
   // Forearm supination opens the folded racket into the strike.
   const roll = back
-    ? load * (0.44 * (1 - smooth(t, -0.096, 0)) - 0.34 * smooth(t, 0, 0.085))
-    : high ? load * (0.46 * smooth(t, 0, 0.11) - 0.22 * arch) : 0
+    ? load * (0.57 * (1 - smooth(t, -0.084, 0)) - 0.48 * smooth(t, 0, 0.077))
+    : high ? load * (0.68 * smooth(t, 0, 0.084) * (1 - reset) - 0.37 * arch) : 0
   // A short recoil against the face normal, followed by damped flex.
   // Start strictly after contact so the string test and launch stay exact.
   if (m.impact && t > 0 && t < 0.21 && !m.plan) {
@@ -431,6 +467,13 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
     wrist.addScaledVector(normal.clone().normalize(), -0.017 * envelope * Math.sin(2 * Math.PI * 8 * t))
   }
   const pose = rig(b, wrist, d, normal, off, pole, roll, { offPole })
+  pose.roll = roll
+  // Elastic bow between the grip and throat. Both endpoints remain on
+  // the solved racket axis, so the string bed and collision agree.
+  const effort = clamp((swing?.speed ?? 0) / 28)
+  const wind = smooth(t, -0.103, -0.035) * (1 - smooth(t, -0.035, 0))
+  const ring = t > 0 ? Math.sin(88 * t) * Math.exp(-21 * t) : 0
+  pose.flex = load * (high || back ? 1 : 0.45) * (0.014 * effort * wind - 0.012 * (m.impact ?? 0) * ring)
   if (frontBack) {
     const press = smooth(t, -0.115, 0) * (1 - smooth(t, 0.04, 0.18))
     pose.thumb = load * (0.75 + 0.25 * press)

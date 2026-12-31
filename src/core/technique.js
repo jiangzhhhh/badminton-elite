@@ -1,3 +1,4 @@
+import { balanceState, balanceStep, settle } from './balance.js'
 import { chooseStroke } from './shotChoice.js'
 import { startSave, tickSave } from './rescue.js'
 import { wear } from './ability.js'
@@ -16,6 +17,7 @@ export function readyMotion(i, a, serving) {
     phase: serving ? 'serve' : 'ready',
     step: 'stance',
     style: serving ? 'serve' : 'flat',
+    balance: balanceState(),
     feet: [shoe(p, -1), shoe(p, 1)],
     next: 1,
     swing: null,
@@ -57,6 +59,8 @@ export function planReception(a, i, goal, meet, choice) {
     backhand: stroke.backhand,
     cross,
     net: delta.x > 0.7 && stroke.style === 'net',
+    // A late interception gets a compact preparation, never extra time.
+    pressure: stroke.pressure ?? 0,
     travel: delta,
     goal: localPoint(i, goal),
     point,
@@ -67,6 +71,7 @@ export function strikeMotion(a, i, p, type) {
   const m = a.motion
   m.style = type === 'serve' ? 'serve' : m.plan?.style === 'net' ? 'net' : p.y < 1.14 ? 'low' : (m.plan?.style ?? 'flat')
   m.backhand = type === 'serve' ? false : m.plan?.backhand
+  m.exit = null
   m.phase = 'contact'
   m.age = 0
   m.point = localPoint(i, p)
@@ -95,6 +100,10 @@ function advanceStroke(g, i, m, dt) {
     return
   }
   const plan = m.plan
+  if (m.exit) {
+    m.exit.time += dt
+    if (m.exit.time >= m.exit.duration) m.exit = null
+  }
   m.style = plan.style
   m.backhand = plan.backhand
   const remaining = g.beat - g.time
@@ -140,7 +149,7 @@ function stepFeet(m, p, v, dt) {
       u = jump.time / jump.duration
     for (let k = 0; k < 2; k++) {
       const j = 2 * k - 1
-      const exchange = smooth(u, k ? 0.27 : 0.04, k ? 0.74 : 0.61)
+      const exchange = smooth(u, k ? 0.245 : 0.075, k ? 0.71 : 0.62)
       const foot = m.feet[k]
       // Draw both heels behind the hips before the racket leg kicks through.
       const tuck = smooth(u, 0, 0.39) * (1 - smooth(u, 0.4, k ? 0.72 : 0.87))
@@ -151,9 +160,13 @@ function stepFeet(m, p, v, dt) {
         .lerp(V(j * 0.34, ANKLE, j * 0.218), exchange)
         .add(p)
       foot.y = lerp(jump.launch[k].y, ANKLE, smooth(u, 0, 0.28)) + m.height + tuck * scale * (k ? 0.29 : 0.215)
-      foot.x -= tuck * scale * (k ? 0.33 : 0.24)
+      // Fold the trailing heel first. Separate the knees vertically while
+      // passing, then drive the racket knee forward before touchdown.
+      const pass = Math.sin(Math.PI * smooth(u, 0.14, 0.65))
+      foot.y += scale * pass * (k ? 0.114 : -0.044)
+      foot.x -= tuck * scale * (k ? 0.29 : 0.25)
       if (k) {
-        foot.x += 0.105 * Math.sin(Math.PI * smooth(u, 0.53, 1))
+        foot.x += 0.145 * Math.sin(Math.PI * smooth(u, 0.49, 1))
         foot.y += 0.096 * smooth(u, 0.65, 1)
       }
       m.pitch[k] = -0.84 * tuck + (k ? 0.2 : -0.14) * smooth(u, 0.62, 1)
@@ -226,6 +239,11 @@ function stepFeet(m, p, v, dt) {
       }
       q.add(placement)
     }
+    // Catch a reversal with the outside foot. Limit the extra reach to
+    // 16 cm and leave the support point alone through the entire step.
+    const catchStep = m.balance.catch
+    if (!front && !cross && catchStep.lengthSq() > 0 && q.clone().sub(p).dot(catchStep) > 0)
+      q.addScaledVector(catchStep, 0.34)
     if (front) q.z += j * m.reach * side * 0.09
     if (lead && speed > 0.45) {
       const reach = q.clone().sub(p)
@@ -458,6 +476,7 @@ export function updateMotion(g, i, dt) {
     j.time = Math.min(j.duration, j.time + dt)
     m.height = 0.5 * G * j.time * (j.duration - j.time)
     if (j.time >= j.duration) {
+      m.touchdown = clamp(j.duration / 0.45)
       m.takeoff = null
       m.landing = 0
       m.next = 0
@@ -484,7 +503,6 @@ export function updateMotion(g, i, dt) {
     0.074 * check +
     0.048 * m.stride +
     compression +
-    0.15 * Math.sin(Math.PI * clamp(m.landing / 0.215)) +
     0.028 * smooth(v.length(), 0.4, 3.3)
   const speed = v.length()
   const returning = g.phase === 'live' && !incoming && !m.save && m.style !== 'serve'
@@ -496,21 +514,31 @@ export function updateMotion(g, i, dt) {
   const free = !m.save && !m.takeoff && m.landing > 0.1
   const travel = free ? smooth(speed, 0.4, 3.5) : 0
   m.drive.lerp(v.clone().normalize().multiplyScalar(travel), 1 - Math.exp(-16 * dt))
+  const pressure = incoming ? m.plan.pressure : 0
+  m.pressure = lerp(m.pressure ?? 0, pressure, 1 - Math.exp(-15 * dt))
   const freeTurn = smooth(Math.abs(t), 0.105, 0.34) * (1 - m.load)
   if (m.style === 'net' && m.backhand) m.hip += 0.58 * m.load * smooth(t, -0.36, -0.085)
   m.hip += freeTurn * (0.85 * m.gait - 0.76 * m.drive.z)
+  // Retain the angular velocity of the pelvis when switching from
+  // running to hitting. Release to the authored drive before contact.
+  settle(m.balance.yaw, m.hip, 31, dt)
+  m.hip = lerp(m.hip, m.balance.yaw.value, smooth(Math.abs(t), 0.075, 0.27))
   m.push = pushBack ? Math.sin(Math.PI * (t - 0.075) / 0.195) : 0
   // Read the opponent's wind-up before the shuttle departs. Do not
   // anticipate its direction until the receiver has landed.
   const preload = returning && !m.takeoff && m.landing > 0.18 ?
-    1 - smooth(g.contactAt - g.time, 0.025, 0.175) : 0
+    1 - smooth(g.contactAt - g.time, 0.038, 0.235) : 0
   m.prepareSplit = lerp(m.prepareSplit, preload, 1 - Math.exp(-36 * dt))
+  // On a short exchange start raising the racket while recovering.
+  const quick = returning ? (1 - smooth(left, 0.18, 0.49)) * smooth(t, 0.08, 0.22) : 0
+  settle(m.balance.guard, Math.max(preload, quick, incoming ? (1 - m.load) * pressure : 0), 30, dt)
   const lag = v.clone().sub(localPoint(i, a.momentum))
   const brake = -lag.dot(m.drive)
   m.brake = lerp(m.brake, free ? smooth(brake, 0.24, 1.55) : 0, 1 - Math.exp(-22 * dt))
   m.loadAxis.lerp(free ? lag.clampLength(0, 2.2) : V(), 1 - Math.exp(-20 * dt))
   // Sink on deceleration, then extend the support leg on exit.
-  m.dip += 0.092 * m.prepareSplit + 0.082 * m.brake - 0.048 * m.push
+  balanceStep(m, p, v, dt)
+  m.dip += 0.092 * m.prepareSplit + m.balance.knee.value + 0.035 * m.brake - 0.048 * m.push
     + 0.036 * travel * (1 - m.stride)
   if (m.takeoff) m.step = 'scissor'
   else if (m.hop) m.step = 'split'
