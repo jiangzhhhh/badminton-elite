@@ -1,3 +1,4 @@
+import { matchPose } from '../src/core/matchPose.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Match } from '../src/core/match.js'
@@ -98,4 +99,44 @@ test('per-player acceleration and sprint speed affect actual pursuit', () => {
   }
   assert.ok(chase({ acceleration: 12 }) < chase({ acceleration: 25 }))
   assert.ok(chase({ runSpeed: 3 }) < chase({ runSpeed: 5 }))
+})
+
+test('repeated reversals cost more than steady travel and the break only partially restores reserve', () => {
+  const g = new Match()
+  const [runner, steady] = g.players
+  for (let k = 0; k < 600; k++) {
+    runner.vel.z = runner.ability.runSpeed * (k % 120 < 60 ? 1 : -1)
+    steady.vel.z = steady.ability.runSpeed
+    for (const player of g.players) exertion(player, 1 / 120)
+  }
+  assert.ok(runner.fatigue > steady.fatigue)
+  const before = runner.fatigue
+  g.phase = 'point'
+  for (let k = 0; k < 240; k++) g.step(1 / 120)
+  assert.equal(g.phase, 'serve')
+  assert.ok(runner.fatigue < before && runner.fatigue > 0)
+  const after = runner.fatigue
+  g.step(5)
+  assert.equal(runner.fatigue, after)
+})
+
+test('a tired receiver lowers the racket, jumps less and still contacts the shuttle on a reachable smash', () => {
+  function smash(fatigue) {
+    const g = new Match(() => 0.5)
+    g.server = 1
+    g.reset()
+    g.players[0].fatigue = fatigue
+    const grip = matchPose(g, 0).arm[2].y
+    g.hit(1, { type: 'clear', charge: 0.6, side: 0.85 })
+    g.input({ type: 'smash', target: V(3.7, 0.022, -1), charge: 0.9 })
+    let jump = 0
+    for (let k = 0; !g.receiver && k < 300; k++) {
+      g.step(1 / 120)
+      jump = Math.max(jump, g.players[0].motion.height)
+    }
+    assert.equal(g.last.type, 'smash')
+    return { grip, jump, speed: g.flight.pts[0].v.length() }
+  }
+  const fresh = smash(0), tired = smash(0.8)
+  assert.ok(tired.grip < fresh.grip && tired.jump < fresh.jump && tired.speed < fresh.speed)
 })

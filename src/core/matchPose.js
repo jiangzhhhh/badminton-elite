@@ -1,4 +1,5 @@
-import { backhand } from './ability.js'
+import { microMotion } from './microMotion.js'
+import { backhand, wear } from './ability.js'
 import { V, clamp, smooth, mix, lerp, yawR } from './math.js'
 import { trunk, rig, SHAFT, UPPER, LOWER, LONG, WIDE } from './rig.js'
 import { THIGH, SHIN, HIPS } from './movement.js'
@@ -137,6 +138,7 @@ export function onStrings(bat, cork) {
 export function matchPose(game, i, charging, m = game.players[i].motion) {
   const a = game.players[i],
     pos = localPoint(i, a.p)
+  const idle = microMotion(game.motionTime, i, m, a.vel.length())
   const serving = m.phase === 'serve'
   const target = serving ? localPoint(i, game.ball.p) : (m.point ?? pos)
   const t = m.age,
@@ -152,26 +154,29 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
     stroke.finish = V(0.34, -0.02, 0.17 * side)
     stroke.finishShaft = V(0.35, 0.83, 0.33 * side)
   }
+  // Tired athletes sag and let the racket drop between shots. Blend
+  // into the constrained grip before contact so the strings still drive the ball.
+  const sag = wear(a) * smooth(Math.abs(t), 0.08, 0.32)
   const load = m.load
   const bend = 0.069 + 0.09 * m.reach - 0.043 * load * stroke.extension * (1 - stroke.follow)
   const arch = high ? smooth(t, -0.31, -0.148) * (1 - smooth(t, -0.146, -0.004)) : 0
   const overheadLean = -0.117 - 0.25 * arch + 0.55 * smooth(t, -0.135, 0.117)
-  const lean = lerp(0.18 + 0.084 * (m.retreat ?? 0), high ? overheadLean : 0.25 + 0.24 * m.reach, load)
-  const turn = lerp(-0.18 - 1.03 * (m.retreat ?? 0), stroke.turn, load)
+  const lean = 0.14 * sag + 0.037 * idle.lean + lerp(0.18 + 0.084 * (m.retreat ?? 0), high ? overheadLean : 0.25 + 0.24 * m.reach, load)
+  const turn = 0.06 * idle.shift + lerp(-0.18 - 1.03 * (m.retreat ?? 0), stroke.turn, load)
   // Sit over the back shoe, drive the hips under the shoulders and
   // keep the upper body moving forward while the legs switch.
   if (high) pos.x += load * (-0.105 * (1 - smooth(t, -0.36, -0.21)) + 0.062 * arch)
-  pos.z += m.weight
+  pos.z += m.weight + 0.048 * idle.shift
   pos.x -= 0.105 * (m.check ?? 0)
   const f = {
     p: pos,
     feet: m.feet.map((foot) => foot.clone()),
     h: m.height,
-    dip: m.dip,
+    dip: m.dip + 0.034 * sag - (0.009 + 0.011 * sag) * idle.breath,
     air: m.height > 0.002,
     yaw: 0,
   }
-  const raise = 0.025 + 0.046 * load
+  const raise = 0.025 + 0.046 * load + 0.007 * idle.breath
   let sideBend = high ? 0.16 * load * stroke.extension : 0
   let b = supportedTrunk(f, lean, bend, turn, raise, m.hip, sideBend)
   const stretch =
@@ -232,6 +237,10 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
     ? whip(t, shot, direction, stroke.lag)
     : stroke.shaft.lerp(direction, extension).lerp(stroke.finishShaft, follow).normalize()
   const d = mix(V(0.6, 0.76, 0.22), shaft, load).normalize()
+  // Perturb the grip before IK. The planted feet and the non-racket
+  // hand holding the shuttle retain their world-space targets.
+  wrist.y += 0.021 * idle.grip - 0.092 * sag
+  if (idle.grip || sag) d.applyAxisAngle(V(0, 0, 1), 0.088 * idle.grip - 0.27 * sag)
   const pole = mix(V(-0.3, -0.52, 1), stroke.pole, load).lerp(V(0.14, -0.45, 0.81), follow)
   const off = mix(V(0.335, -0.19, -0.15), stroke.free, load).add(b.l)
   if (serving) off.lerp(target, 1 - smooth(t, -0.13, -0.025))
@@ -241,9 +250,9 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   if (swing && !net) {
     // Rotate the shaft through the planned contact about the grip. Blend
     // out to the ordinary wind-up and follow-through away from impact.
-    // Check the racket after slicing a soft drop so it cannot catch
-    // the slower outgoing shuttle during the follow-through.
-    const soft = shot === 'drop' && t > 0
+    // Check the racket on drops and tired, low-speed swings to avoid
+    // catching the shuttle during the follow-through.
+    const soft = (shot === 'drop' || swing.speed < 7) && t > 0
     const blend = load * (1 - (soft ? smooth(t, 0.075, 0.175) : smooth(Math.abs(t), 0.008, high ? 0.075 : 0.11)))
     const span = soft ? 0.14 : high ? 1.85 : 1.15
     const angle = span * Math.tanh(t * swing.speed / (SHAFT * span))

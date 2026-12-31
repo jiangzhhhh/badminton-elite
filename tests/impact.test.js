@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { impactSample } from '../src/audio/impact.js'
+import { impactSample, smashStrength } from '../src/audio/impact.js'
 import { Match } from '../src/core/match.js'
 import { V } from '../src/core/math.js'
 import { matchPose, onStrings } from '../src/core/matchPose.js'
@@ -15,6 +15,7 @@ function hit(type, depth) {
   for (let k = 0; k < 500 && !g.receiver; k++) g.step(1 / 240)
   const hits = g.events.filter(e => e.id === 'hit')
   assert.equal(hits.length, 1)
+  assert.equal(hits[0].exitSpeed, g.flight.pts[0].v.length())
   assert.equal(hits[0].impact, g.players[0].motion.impact)
   return g
 }
@@ -61,4 +62,14 @@ test('smashes add a short explosive body without clipping or losing impact dynam
     assert.ok(energy(smash.slice(rate * 0.2)) < body(smash) * 0.001)
     assert.equal(Math.abs(smash.at(-1)), 0)
   }
+})
+
+test('outgoing smash speed controls attack energy and the duration of the boom', () => {
+  const energy = samples => samples.reduce((sum, v) => sum + v * v, 0)
+  const [soft, medium, hard] = [17, 30, 43].map(speed => impactSample(48000, smashStrength(speed), true))
+  assert.ok(energy(soft) < energy(medium) && energy(medium) < energy(hard))
+  const tail = s => energy(s.slice(2400)) / energy(s)
+  assert.ok(tail(hard) > tail(soft))
+  assert.equal(smashStrength(0), 0)
+  assert.equal(smashStrength(100), 1)
 })

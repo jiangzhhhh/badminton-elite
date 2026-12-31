@@ -37,26 +37,35 @@ export function shoeSounds(emit) {
   }
 }
 
-// Short scuff underneath an intermittent rubber squeak. More load holds
-// the stick-slip vibration longer. Local noise keeps match randomness intact.
-export function shoeSample(rate, pressure) {
+// Filtered sole contact and floor resonance. Only a loaded stop excites
+// a narrow rubber resonance, driven by noise rather than a pitched glide.
+export function shoeSample(rate, pressure, variant = 0) {
   const samples = new Float32Array(Math.ceil(rate * 0.18))
-  const duration = 0.053 + 0.105 * pressure
-  let seed = 137, phase = 0, low = 0, rough = 0
+  const grip = clamp((pressure - 0.5) / 0.5)
+  const duration = 0.065 + 0.075 * pressure
+  const tau = Math.PI * 2
+  const filter = hz => 1 - Math.exp(-tau * hz / rate)
+  const sole = filter(310 + 35 * variant), cloth = filter(1700 + 120 * variant)
+  const floor = filter(96), damping = Math.exp(-tau * 40 / rate)
+  const pole = 2 * damping * Math.cos(tau * (1170 + 131 * variant) / rate)
+  let seed = 137 + 7123 * variant, low = 0, mid = 0, high = 0, y1 = 0, y2 = 0
   for (let i = 0; i < samples.length; i++) {
-    const t = i / rate, u = t / duration
-    if (u >= 1) break
+    const t = i / rate
+    if (t >= duration) break
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
     const noise = seed / 2147483648 - 1
-    low += (noise - low) * 0.09
-    rough += (noise - rough) * 0.55
-    const scuff = (rough - low) * Math.exp(-t * 35)
-    const hz = 930 + 460 * Math.sin(Math.PI * u) + 140 * pressure + 310 * low
-    phase += 2 * Math.PI * hz / rate
-    const chatter = 0.66 + 0.34 * Math.sin(2 * Math.PI * (44 * t + 95 * t * t))
-    const rubber = Math.sin(phase) + 0.36 * Math.sin(2 * phase) + 0.14 * Math.sin(3 * phase)
-    const envelope = (1 - Math.exp(-t * 700)) * (1 - u) ** 1.5
-    samples[i] = envelope * (0.46 * scuff + (0.02 + 0.41 * pressure ** 2) * chatter * rubber)
+    high += cloth * (noise - high)
+    mid += sole * (high - mid)
+    low += floor * (mid - low)
+    const ring = pole * y1 - damping * damping * y2 + (1 - damping) * noise
+    y2 = y1
+    y1 = ring
+    const floorTone = Math.sin(tau * ((121 + 8 * variant) * t + 0.32 * (1 - Math.exp(-t * 135))))
+    const tap = ((mid - low) * 0.92 + 0.105 * floorTone) * Math.exp(-t * 44)
+    const brush = (high - mid) * (0.09 + 0.16 * pressure) * Math.exp(-t * 21)
+    const skid = grip * 0.82 * ring * Math.sin(Math.PI * t / duration) ** 2
+    const envelope = (1 - Math.exp(-t * 470)) * clamp((duration - t) / 0.024)
+    samples[i] = envelope * (tap + brush + skid) * (0.65 + 0.5 * pressure)
   }
   return samples
 }

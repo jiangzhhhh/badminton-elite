@@ -1,4 +1,4 @@
-import { abilities, executeSwing, exertion } from './ability.js'
+import { abilities, executeSwing, exertion, pursuitSpeed, wear } from './ability.js'
 import { localPoint, readyMotion, planReception, strikeMotion, updateMotion } from './technique.js'
 import { matchPose, onStrings } from './matchPose.js'
 import { ANKLE } from './movement.js'
@@ -63,13 +63,14 @@ const player = (i, profile) => ({ p: V(), vel: V(), momentum: V(), motion: null,
 export class Match {
   constructor(random = Math.random, profiles = []) {
     this.random = random
+    this.motionTime = 0
     this.players = [player(0, profiles[0]), player(1, profiles[1])]
     this.score = [0, 0]
     this.server = 0
     this.events = []
     this.reset()
   }
-  reset() {
+  reset(nextPoint = false) {
     this.phase = 'serve'
     this.serveAt = this.server ? 1.7 : Infinity
     this.elapsed = 0
@@ -82,7 +83,7 @@ export class Match {
       a.p.set(-sign(i) * (i === this.server ? 3.45 : 4.06), 0, sign(i) * side * 0.96)
       a.vel.set(0, 0, 0)
       a.momentum.set(0, 0, 0)
-      a.fatigue = 0
+      if (!nextPoint) a.fatigue = 0
       a.motion = readyMotion(i, a, i === this.server)
     })
     this.ball = {
@@ -193,7 +194,7 @@ export class Match {
       bestTime = 0
     const runner = this.players[this.receiver]
     const delay = i ? 0.095 : this.reaction,
-      speed = runner.ability.runSpeed
+      speed = pursuitSpeed(runner)
     for (const q of f.pts) {
       if (q.t < this.beat || s * q.p.x < 0.38 || q.p.y < 0.36 || q.p.y > 2.5) continue
       const dx = q.p.x + s * 0.55 - runner.p.x,
@@ -224,7 +225,7 @@ export class Match {
     strikeMotion(a, i, p, type)
     a.motion.impact = impact
     planReception(runner, this.receiver, this.goal, sample(f, this.contactAt).p)
-    this.events.push({ id: i ? 'opponent' : 'hit', quality, type, impact })
+    this.events.push({ id: i ? 'opponent' : 'hit', quality, type, impact, exitSpeed: f.pts[0].v.length() })
   }
   canHit() {
     if (this.phase !== 'live' || !this.flight.over) return false
@@ -254,11 +255,12 @@ export class Match {
       v = (chasing ? this.goal.clone() : V(-sign(i) * 3.6, 0, 0)).sub(a.p)
       const distance = v.length()
       const aligned = manual ? clamp(stick.dot(v) / Math.max(distance, 0.01)) : 0
-      const speed = chasing ? a.ability.runSpeed + aligned * 1.23 : Math.min(2.85, a.ability.runSpeed)
+      const sprint = pursuitSpeed(a)
+      const speed = chasing ? sprint + aligned * 1.23 : Math.min(2.85 * (1 - 0.24 * wear(a)), sprint)
       if (manual) {
         // Spend spare travel time on steering. Fade the detour before the
         // plant so even a reversed stick won't pull a timed shot off course.
-        const spare = this.contactAt - this.time - distance / a.ability.runSpeed
+        const spare = this.contactAt - this.time - distance / sprint
         const bias = smooth(spare, 0.19, 0.64) * (1 - aligned)
         v.addScaledVector(stick, bias * Math.min(1.5, 0.45 + distance * 0.64))
       }
@@ -282,7 +284,7 @@ export class Match {
         if (foot.y <= ANKLE + 0.002) leverage = Math.max(leverage, hip.clone().sub(foot).dot(direction))
       }
       const acceleration = m.hop ? 0 : a.ability.acceleration + 12 * clamp(leverage / 0.42)
-      a.vel.add(impulse.clampLength(0, dt * acceleration))
+      a.vel.add(impulse.clampLength(0, dt * acceleration * (1 - 0.25 * wear(a))))
     }
     a.p.addScaledVector(a.vel, dt)
     const box = this.score[this.server] % 2 === 0 ? 1 : -1
@@ -325,10 +327,14 @@ export class Match {
       if (this.rally === rally) this.step(dt - before, stick)
       return
     }
+    this.motionTime += dt
     this.elapsed += dt
     if (this.phase === 'point' || this.phase === 'over') for (const i of [0, 1]) updateMotion(this, i, dt)
     if (this.phase === 'point') {
-      if (this.elapsed > 1.9) this.reset()
+      // Equal break for both sides, independent of how long a player
+      // waits to serve. Only a new match fully restores stamina.
+      for (const a of this.players) a.fatigue = clamp(a.fatigue - dt * 0.115 * a.ability.recovery)
+      if (this.elapsed > 1.9) this.reset(true)
       return
     }
     if (this.phase === 'serve') {

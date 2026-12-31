@@ -1,5 +1,5 @@
 import { shoeSample } from './shoes.js'
-import { impactSample } from './impact.js'
+import { impactSample, smashStrength } from './impact.js'
 
 // Synthesis only. Audio starts after a user gesture, including on iOS Safari.
 export function sound() {
@@ -10,7 +10,7 @@ export function sound() {
   const shoes = new Map()
   function playSample(cache, key, generate, rate, volume) {
     if (!cache.has(key)) {
-      const waveform = generate(ctx.sampleRate, key / 8)
+      const waveform = generate(ctx.sampleRate)
       const buffer = ctx.createBuffer(1, waveform.length, ctx.sampleRate)
       buffer.getChannelData(0).set(waveform)
       cache.set(key, buffer)
@@ -70,16 +70,20 @@ export function sound() {
   function emit(id, data) {
     if (!ctx || !enabled || ctx.state !== 'running') return
     if (id === 'hit' || id === 'opponent') {
-      const strength = data?.impact ?? 0.5
-      const rate = 0.96 + 0.06 * (data?.quality ?? 0.8)
+      const smash = data?.type === 'smash' && Number.isFinite(data.exitSpeed)
+      const strength = smash ? smashStrength(data.exitSpeed) : (data?.impact ?? 0.5)
+      const rate = smash ? 0.94 + 0.1 * strength : 0.96 + 0.06 * (data?.quality ?? 0.8)
       const volume = (id === 'hit' ? 1 : 0.72) * (0.96 + strength * 0.72)
-      const smash = data?.type === 'smash'
-      playSample(smash ? smashes : impacts, Math.round(strength * 8),
-        (hz, power) => impactSample(hz, power, smash), rate, volume)
+      const levels = smash ? 24 : 8
+      const power = Math.round(strength * levels) / levels
+      playSample(smash ? smashes : impacts, power, hz => impactSample(hz, power, smash), rate, volume)
     } else if (id === 'shoe') {
-      const rate = 1 + 0.09 * Math.sin(data.step * 2.4) - (data.opponent ? 0.12 : 0)
-      const volume = (0.22 + 0.28 * data.pressure) * (data.opponent ? 0.62 : 1)
-      playSample(shoes, Math.round(data.pressure * 8), shoeSample, rate, volume)
+      const variant = (data.step + (data.opponent ? 2 : 0)) % 4
+      const rate = 1 + 0.035 * Math.sin(data.step * 2.4)
+      const volume = (0.21 + 0.16 * data.pressure) * (data.opponent ? 0.52 : 1)
+      const pressure = Math.round(data.pressure * 8) / 8
+      playSample(shoes, `${pressure}:${variant}`,
+        hz => shoeSample(hz, pressure, variant), rate, volume)
     } else if (id === 'applause') {
       hush(980, 1450, 0.42, 0.2, 0.12)
       for (let i = 0; i < 24; i++) {

@@ -20,7 +20,10 @@ export function abilities(index, overrides = {}) {
   return profile
 }
 
-// Floor travel and hard strokes accumulate exertion within a rally.
+export const wear = athlete => smooth(athlete.fatigue, 0.16, 0.95)
+export const pursuitSpeed = athlete => athlete.ability.runSpeed * (1 - 0.17 * wear(athlete))
+
+// Sprinting, cutting across the court and jumping all draw on reserve.
 // Slower recovery steps cost less and a settled stance restores reserve.
 export function exertion(athlete, dt) {
   const { ability, vel, motion } = athlete
@@ -28,7 +31,10 @@ export function exertion(athlete, dt) {
   // fraction of a step, including direction changes, across interceptions.
   athlete.momentum.lerp(vel, 1 - Math.exp(-dt / 0.11))
   const run = motion.takeoff ? 1 : clamp(vel.length() / ability.runSpeed)
-  const cost = 0.078 * run ** 2 / ability.endurance
+  // Acceleration in the same direction is cheaper than braking or reversing.
+  const turn = Math.max(0, athlete.momentum.distanceTo(vel) - Math.max(0, vel.length() - athlete.momentum.length()))
+  const braking = motion.takeoff ? 0 : smooth(turn, 0.6, 3)
+  const cost = (0.09 * run ** 2 + 0.105 * braking + 0.04 * motion.reach * run) / ability.endurance
   const rest = 0.055 * (1 - run) ** 2 * ability.recovery
   athlete.fatigue = clamp(athlete.fatigue + dt * (cost - rest))
 }
@@ -41,7 +47,7 @@ export function backhand(style, lateral) {
 // Recompute from the original request, never a previously weakened swing.
 // Work in the athlete's frame so the two right-handed players mirror correctly.
 export function executeSwing(request, athlete, point, sign) {
-  const { ability, motion, p, vel, fatigue } = athlete
+  const { ability, motion, p, vel } = athlete
   const dx = point.x - sign * p.x, dz = point.z - sign * p.z
   const back = backhand(motion.style, dz)
   const power = back ? ability.backhandPower : ability.forehandPower
@@ -49,7 +55,7 @@ export function executeSwing(request, athlete, point, sign) {
   const braking = smooth(athlete.momentum.distanceTo(vel), 1, 3.5)
   const stretch = smooth(Math.hypot(dx, dz), 0.84, 1.45)
   const late = 1 - smooth(motion.load, 0.35, 0.98)
-  const tired = smooth(fatigue, 0.15, 1)
+  const tired = wear(athlete)
   const strain = (0.32 * rush + 0.39 * stretch + 0.17 * braking) / ability.balance + 0.28 * late + 0.3 * tired
   const instability = clamp(strain / ability.control)
   // Soft blocks need little power. Larger swings demand a stable base

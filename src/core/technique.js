@@ -1,3 +1,4 @@
+import { wear } from './ability.js'
 import { V, mirror, clamp, smooth, lerp } from './math.js'
 import { ANKLE } from './movement.js'
 import { G } from './flight.js'
@@ -94,7 +95,7 @@ function advanceStroke(g, i, m, dt) {
   const high = m.style === 'overhead'
   const early = high ? 0.92 : 0.48
   const load = smooth(m.age, -early, high ? -0.42 : -0.19)
-  m.load = Math.min(load, m.load + dt * 7)
+  m.load = Math.min(load, m.load + dt * 7 * (1 - 0.28 * wear(g.players[i])))
   if (!armed && remaining < -0.12) {
     m.load = 1 - smooth(-remaining, 0.12, 0.32)
     m.phase = 'miss'
@@ -336,7 +337,7 @@ export function updateMotion(g, i, dt) {
   m.hop = 0
   m.height = 0
   const smash = !i && g.buffer?.type === 'smash'
-  const jumpLead = smash ? 0.23 : 0.167
+  const jumpLead = (smash ? 0.23 : 0.167) * (1 - 0.23 * wear(a))
   const eligible = incoming && high && m.point.y > 2.05 && (i || g.buffer)
   // Limit a rushed take-off to the remaining preparation and avoid jumping
   // across a distant interception. Set the lateral impulse just once.

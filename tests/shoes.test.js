@@ -70,3 +70,12 @@ test('shoe samples have a short attack, a silent tail and more energy under load
     assert.equal(energy(soft.slice(Math.ceil(rate * 0.09))), 0)
   }
 })
+
+test('ordinary running steps vary in texture without using match randomness', () => {
+  const step = variant => shoeSample(48000, 0.5, variant)
+  assert.deepEqual(step(0), step(0))
+  assert.notDeepEqual(step(0), step(1))
+  for (let variant = 0; variant < 4; variant++) {
+    assert.ok(shoeSample(44100, 1, variant).every(v => Math.abs(v) < 1))
+  }
+})
