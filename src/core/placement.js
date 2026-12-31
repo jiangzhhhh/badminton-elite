@@ -53,3 +53,16 @@ export function placement(target, contactHeight, service) {
   else type = contactHeight >= 1.95 ? 'smash' : 'drive'
   return { type, target, charge: type === 'smash' ? 0.94 : 0.65 }
 }
+
+// The torso is projected from the rendered pose, not the floor underneath it.
+export function bodyShot(height) {
+  if (height < 1.28 || !Number.isFinite(height)) return null
+  const high = height >= 1.95
+  return { body: true, type: high ? 'smash' : 'drive', charge: high ? 0.94 : 0.65 }
+}
+
+export function onTorso(x, y, chest, scale) {
+  const dx = (x - chest[0]) / Math.max(19, 17 * scale)
+  const dy = (y - chest[1]) / Math.max(21, 22 * scale)
+  return dx * dx + dy * dy <= 1
+}

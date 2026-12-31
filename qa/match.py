@@ -21,7 +21,7 @@ with sync_playwright() as pw:
           const requestFrame = window.requestAnimationFrame.bind(window)
           let previous = 0, clock = 0
           window.requestAnimationFrame = callback => requestFrame(now => {
-            clock += Math.min(now - previous, 1000 / 30)
+            clock += Math.min(now - previous, 1000 / (drawing.marks ? 60 : 30))
             previous = now
             callback(clock)
           })
@@ -38,6 +38,10 @@ with sync_playwright() as pw:
             return line.call(this,x,y)
           }
           ctx.stroke = function(...args) {
+            // Read the two white torso brackets during an attackable return.
+            if (this.canvas.isConnected && this.strokeStyle.startsWith('rgba(255, 255, 255, 0.68')) {
+              drawing.marks = [drawing.marks?.[1], this.corner]
+            }
             if (this.canvas.isConnected && this.strokeStyle.startsWith('rgba(213, 255, 74,'))
               drawing.corner = this.corner?.concat(this.farY)
             return stroke.apply(this,args)
@@ -89,6 +93,10 @@ with sync_playwright() as pw:
         wait('发球')
         wait('点击对方半场回球')
         assert page.evaluate("impacts") == [True, True]
+        wait('点对手上身打追身球')
+        a, b = page.evaluate('drawing.marks')
+        tap((a[0] + b[0]) / 2, a[1] + 10)
+        wait('追身杀')
         # Hold an incoming shot for several rendered frames. The floor
         # must stay still even as the shuttle and players keep moving.
         short_y = target(0.24)

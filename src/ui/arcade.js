@@ -1,8 +1,8 @@
 import { corkDirection } from '../core/strike.js'
-import { V } from '../core/math.js'
+import { V, mirror } from '../core/math.js'
 import { matchCamera, followMatch } from '../arena/camera.js'
 import { Match, names } from '../core/match.js'
-import { pickLanding, placement, targetArea } from '../core/placement.js'
+import { bodyShot, onTorso, pickLanding, placement, targetArea } from '../core/placement.js'
 import { matchPose } from '../arena/matchPose.js'
 import { Paint, ice, lime, white, fire } from './paint.js'
 
@@ -16,6 +16,8 @@ export function arcade(canvas, c, engine, audio) {
     top,
     bottom,
     pointer,
+    chest,
+    press,
     preview,
     paused = false,
     sound = true,
@@ -59,6 +61,15 @@ export function arcade(canvas, c, engine, audio) {
   const area = () => targetArea(serving(), g.ball.p.z)
   function aim(e) {
     if (pointer !== e.pointerId) return
+    // A short tap stays attached to the moving player until release.
+    if (preview?.body && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 10) return
+    const height = g.players[0].motion.plan?.point.y
+    const shot = receiving() && bodyShot(height)
+    if (shot && chest && onTorso(e.clientX, e.clientY, chest, u)) {
+      if (!preview?.body) press = { x: e.clientX, y: e.clientY }
+      preview = shot
+      return
+    }
     const target = pickLanding(engine.glass, e.clientX, e.clientY, area())
     preview = placement(target, g.players[0].motion.plan?.point.y, serving())
   }
@@ -157,10 +168,11 @@ export function arcade(canvas, c, engine, audio) {
     }
   }
   function scene() {
+    const red = matchPose(g, 1, false)
     const image = engine.draw({
       camera,
       left: matchPose(g, 0, false),
-      red: matchPose(g, 1, false),
+      red,
       ball: g.ball,
       corkDirection: corkDirection(g.last?.incoming, g.ball.v, g.time),
       size: 1.85,
@@ -176,6 +188,24 @@ export function arcade(canvas, c, engine, audio) {
     }
     ring(g.players[0].p, 0.5, g.canHit() && receive ? lime : ice, '#68faff16')
     const selected = preview ?? g.buffer
+    chest = project(mirror(red.pelvis.clone().lerp(red.neck, 0.66)))
+    const available = receiving() && bodyShot(g.players[0].motion.plan?.point.y)
+    if (available && (!selected || selected.body)) {
+      const [x, y] = chest
+      const r = 17 * u
+      const color = selected ? lime : '#ffffffad'
+      for (const side of [-1, 1]) {
+        const edge = x + side * r
+        p.line([[edge - side * 5 * u, y - r / 2], [edge, y - r / 2],
+          [edge, y + r / 2], [edge - side * 5 * u, y + r / 2]], color, 2 * u)
+      }
+      if (selected) {
+        const label = selected.type === 'smash' ? '追身杀' : '追身抽'
+        const cx = x + (x < w / 2 ? 1 : -1) * 78 * u
+        p.box(cx - 35 * u, y - 13 * u, 70 * u, 26 * u, 13 * u, '#071929ee')
+        center(label, cx, y, 14, lime)
+      }
+    }
     if (selected?.target) {
       const [x, y] = project(selected.target)
       p.circle(x, y, 16 * u, '#07192988', lime, 2 * u)
@@ -233,6 +263,7 @@ export function arcade(canvas, c, engine, audio) {
       p.box(w / 2 - 103 * u, y - 20 * u, 206 * u, 40 * u, 20 * u, '#041827dc')
       center(message, w / 2, y, 16, serving() || receive ? lime : white)
     }
+    if (available && !selected && !paused) center('点对手上身打追身球', w / 2, bottom - 13 * u, 12, '#ffffffcc')
     if (serving() && !g.score[0] && !g.score[1]) {
       const touch = matchMedia('(pointer: coarse)').matches
       center(touch ? '双指轻点暂停' : '右键暂停', w / 2, bottom - 13 * u, 12, '#ffffffbc')

@@ -1,8 +1,8 @@
 # AERIS 羽境
 
-## 4.11.0 · 街机羽毛球
+## 4.12.0 · 街机羽毛球
 
-[开始比赛](https://jiangzhhhh.github.io/badminton-elite/?v=4.11.0) · [离线版](https://jiangzhhhh.github.io/badminton-elite/releases/4.11.0/AERIS-4.11.0.zip)
+[开始比赛](https://jiangzhhhh.github.io/badminton-elite/?v=4.12.0) · [离线版](https://jiangzhhhh.github.io/badminton-elite/releases/4.12.0/AERIS-4.12.0.zip)
 
 横屏打开就是一场单打，先拿 11 分获胜。看准对手的位置，把球打向空当。
 
@@ -10,7 +10,9 @@
 
 - 用手指或鼠标点击亮起的对角区发球。点靠近发球线的位置发短球，点后场发高球。
 - 对手击球后，点击高亮区选择落点，或按住滑动微调。选点时球速不变，需在触球前松手确认。发球和回球时，点击或拖到高亮区外会自动选中屏幕上最近的有效落点。触球前可以再次选点。
+- 对手上身出现白色括号时，可直接点选追身球。击球点高时追身杀，中等高度时追身抽。绿色括号表示已选中，出拍前点地板可改回普通落点。对手提前迎球或侧移让出挥拍空间，可以减轻追身球的压迫。
 - 运动员自动跑位。网前优先轻吊，后场优先打深球，中场根据来球高度选择扣杀、平抽或挑球。绿色圆点是目标，实际落点会受击球质量影响。
+- 对手出拍前，角色会压低重心准备分腿启动。长距离横移用交叉步，上网抢高点时提前制动，给球拍留出空间。击球后蹬回中场，略偏向出球一侧防守直线。
 - 双方都会追球。遇到低而远的来球，运动员可能失衡伸拍或鱼跃救球。扑地后需要滑行、撑地起身，下一拍回位会慢一些。
 - 双方发球和回球都需要球头接触拍线。系统用拍面朝向、拍头速度和来球速度计算反弹，触拍后的震动随冲量变化。
 - 左后场来球时，有时间绕到位就用正手头顶球，来不及绕位时转身打反手。支撑脚落地和躯干转动会影响反手发力。
@@ -20,13 +22,13 @@
 - 底线镜头在发球时拉近，网前对拉时进一步推近。遇到高远球或球员退向后场时，镜头自动拉远。按住选点时镜头锁定，松开后恢复跟随。
 - 双指轻点或鼠标右键暂停，轻点继续。比赛结束后轻点再来一局。
 
-保留旧版的 [动作实验室](https://jiangzhhhh.github.io/badminton-elite/?mode=coach&v=4.11.0) 和 [快照编辑器](https://jiangzhhhh.github.io/badminton-elite/?mode=studio&v=4.11.0)。
+保留旧版的 [动作实验室](https://jiangzhhhh.github.io/badminton-elite/?mode=coach&v=4.12.0) 和 [快照编辑器](https://jiangzhhhh.github.io/badminton-elite/?mode=studio&v=4.12.0)。
 
 ![AERIS 街机羽毛球横屏比赛](media/match.jpg)
 
 ## 旧版训练入口
 
-**[进入正手高远球实验室](https://jiangzhhhh.github.io/badminton-elite/?mode=coach&v=4.11.0)**　·　[自由对练](https://jiangzhhhh.github.io/badminton-elite/?mode=rally&v=3.2.0)　·　[正手发球](https://jiangzhhhh.github.io/badminton-elite/?mode=serve&v=3.2.0)　·　[下载离线版](https://jiangzhhhh.github.io/badminton-elite/releases/3.2.0/AERIS-3.2.0.zip)
+**[进入正手高远球实验室](https://jiangzhhhh.github.io/badminton-elite/?mode=coach&v=4.12.0)**　·　[自由对练](https://jiangzhhhh.github.io/badminton-elite/?mode=rally&v=3.2.0)　·　[正手发球](https://jiangzhhhh.github.io/badminton-elite/?mode=serve&v=3.2.0)　·　[下载离线版](https://jiangzhhhh.github.io/badminton-elite/releases/3.2.0/AERIS-3.2.0.zip)
 
 ## 3.2.0 · 跟着运动员做实验
 

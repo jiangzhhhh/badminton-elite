@@ -1,3 +1,5 @@
+import { chooseStroke } from './shotChoice.js'
+import { bodyFlight } from './bodyShot.js'
 import { saveVelocity } from './rescue.js'
 import { placement } from './placement.js'
 import { abilities, executeSwing, exertion, pursuitSpeed, wear } from './ability.js'
@@ -107,7 +109,7 @@ export class Match {
   }
   input(cmd) {
     if (this.phase === 'serve' && !this.server) this.hit(0, cmd)
-    else if (this.swingOpen || (cmd.target && this.phase === 'live' && !this.receiver && this.flight.over)) {
+    else if (this.swingOpen || ((cmd.target || cmd.body) && this.phase === 'live' && !this.receiver && this.flight.over)) {
       this.buffer = { ...cmd }
       this.prepare(0, cmd)
     }
@@ -127,14 +129,21 @@ export class Match {
     const { p, v } = service ? this.ball : sample(this.flight, Math.max(this.time, this.contactAt))
     const type = service ? (cmd.type === 'drop' ? 'drop' : 'serve')
       : returnType(cmd.type, p.y)
-    const end = targetFor({ ...cmd, type }, service, p.z)
+    const opponent = this.players[1 - i]
+    const body = !service && cmd.body && type !== 'lift'
+    const end = cmd.body ? V(5.8, 0.022, clamp(sign(i) * opponent.p.z, -2.3, 2.3))
+      : targetFor({ ...cmd, type }, service, p.z)
     end.x *= sign(i)
     // Inverse flight is only a request to the motion controller.
     // Allow extra net clearance on steep attacks from the weaker side.
     const margin = type === 'smash' && m.plan?.style === 'backhandOverhead'
       ? 2.05 * clamp(1 - this.players[i].ability.backhandPower) : 0
-    const desired = delivery(p, end, type, 0.6 + 0.4 * cmd.charge, margin).pts[0].v
+    const aimed = body && bodyFlight(localPoint(i, p), localPoint(i, opponent.p),
+      localPoint(i, opponent.vel), type, margin)
+    const desired = aimed ? localPoint(i, aimed.pts[0].v)
+      : delivery(p, end, type, 0.6 + 0.4 * cmd.charge, margin).pts[0].v
     const request = planSwing(localPoint(i, v), localPoint(i, desired))
+    request.incoming = localPoint(i, v)
     if (service) m.strike = request
     else {
       m.plan.request = request
@@ -192,7 +201,7 @@ export class Match {
       bestTime = 0
     const runner = this.players[this.receiver]
     const speed = pursuitSpeed(runner)
-    let backcourt = false
+    let choice
     for (const q of f.pts) {
       if (q.t < this.beat || s * q.p.x < 0.08 || q.p.y < 0.17 || q.p.y > 2.5) continue
       // Keep a low scoop or tight net interception as a last resort.
@@ -200,17 +209,17 @@ export class Match {
       // Leave space to round the head if there is time to get outside
       // the shuttle. Otherwise intercept on the racket foot, across the body.
       const around = Math.hypot(q.p.x + s * 0.55 - runner.p.x, q.p.z + s * 0.24 - runner.p.z)
-      const back = s * q.p.x > 3.3 && s * q.p.z > 1.15 && q.p.y >= 1.88 &&
-        s * (q.p.z - runner.p.z) > 0.65 && q.t - reaction - around / speed < 0.48
-      const dx = q.p.x + s * (back ? 0.27 : 0.55) - runner.p.x,
-        dz = q.p.z + s * (back ? -0.77 : 0.24) - runner.p.z
+      const shot = chooseStroke(s * q.p.x, q.p.y, -s * q.p.z,
+        -s * (q.p.z - runner.p.z), q.t - reaction - around / speed)
+      const dx = q.p.x + s * shot.forward - runner.p.x,
+        dz = q.p.z + s * shot.across - runner.p.z
       const gap = Math.max(0, Math.hypot(dx, dz) - Math.max(0, q.t - reaction - 0.08) * speed - 0.44)
       const cost = (emergency ? 1.2 : 0) + gap * 3 + Math.abs(q.p.y - 2.16) * 0.7 + q.t * 0.4
       if (cost < best) {
         best = cost
         this.meet = q.p
         this.goal = runner.p.clone().add(V(dx, 0, dz))
-        backcourt = back
+        choice = shot
         bestTime = q.t
       }
     }
@@ -228,7 +237,7 @@ export class Match {
     const impact = clamp((deltaV - 3) / 42, 0.12, 1)
     strikeMotion(a, i, p, type)
     a.motion.impact = impact
-    planReception(runner, this.receiver, this.goal, sample(f, this.contactAt).p, backcourt)
+    planReception(runner, this.receiver, this.goal, sample(f, this.contactAt).p, choice)
     this.events.push({ id: i ? 'opponent' : 'hit', quality, type, impact, exitSpeed: f.pts[0].v.length() })
   }
   canHit() {
@@ -256,11 +265,20 @@ export class Match {
       // Manual recovery commands velocity, not a fixed spot near centre.
       v = manual ? stick.clone().multiplyScalar(waiting ? 2.6 : 4.65) : V()
     } else {
-      v = (chasing ? this.goal.clone() : V(-sign(i) * 3.6, 0, 0)).sub(a.p)
+      // Shade the straight reply. The recovery base follows our own
+      // outgoing line, never the rival's next command.
+      const line = this.phase === 'live' && !chasing ? (this.meet?.z ?? 0) : 0
+      const base = V(-sign(i) * 3.6, 0, clamp(line * 0.16, -0.35, 0.35))
+      v = (chasing ? this.goal.clone() : base).sub(a.p)
       const distance = v.length()
       const aligned = manual ? clamp(stick.dot(v) / Math.max(distance, 0.01)) : 0
       const sprint = pursuitSpeed(a)
-      const speed = chasing ? sprint + aligned * 1.23 : Math.min(2.85 * (1 - 0.24 * wear(a)), sprint)
+      // A deep lunge stores a short push off the racket leg. Spend it
+      // early, then shorten the retreat before the next split step.
+      const pushSpeed = a.motion.style === 'net' ? smooth(distance, 0.6, 1.7) *
+        (1 - smooth(this.time, 0.29, 0.54)) : 0
+      const speed = chasing ? sprint + aligned * 1.23
+        : Math.min((2.85 + 0.92 * pushSpeed) * (1 - 0.24 * wear(a)), sprint)
       if (manual) {
         // Spend spare travel time on steering. Fade the detour before the
         // plant so even a reversed stick won't pull a timed shot off course.
@@ -285,11 +303,20 @@ export class Match {
       // On reversal the same projection rewards a leading braking foot.
       const direction = localPoint(i, impulse).normalize()
       const hip = localPoint(i, a.p)
-      let leverage = 0
+      let leverage = 0, grounded = false
       for (const foot of m.feet) {
-        if (foot.y <= ANKLE + 0.002) leverage = Math.max(leverage, hip.clone().sub(foot).dot(direction))
+        if (foot.y > ANKLE + 0.002) continue
+        grounded = true
+        leverage = Math.max(leverage, hip.clone().sub(foot).dot(direction))
       }
-      const acceleration = m.hop ? 0 : a.ability.acceleration + 12 * clamp(leverage / 0.42)
+      const grip = clamp(leverage / 0.42)
+      const extension = m.split + m.push
+      // After the front foot leaves the floor, coast until the hips
+      // pass over the rear support. It cannot pull the runner back.
+      const coast = m.step === 'pushBack' && m.feet[1].y > ANKLE + 0.002 &&
+        hip.sub(m.feet[0]).dot(direction) < -0.12
+      const acceleration = !grounded || m.hop || coast ? 0 :
+        a.ability.acceleration * (0.83 + 0.69 * grip + 0.28 * extension * grip)
       a.vel.add(impulse.clampLength(0, dt * acceleration * (1 - 0.25 * wear(a))))
     }
     a.p.addScaledVector(a.vel, dt)
@@ -375,6 +402,9 @@ export class Match {
     this.move(0, dt, stick)
     this.move(1, dt)
     this.ball = sample(this.flight, this.time)
+    // Refine once just before the swing. Never steer a shuttle in flight.
+    if (!this.receiver && this.buffer?.body && this.contactAt - this.time <= 0.1 &&
+        this.contactAt - this.time + dt > 0.1) this.prepare(0, this.buffer)
     const plan = this.players[1].motion.plan
     if (this.receiver && plan && !plan.command && this.contactAt - this.time < 0.42) {
       plan.command = this.aiCommand()

@@ -301,7 +301,11 @@ function rightHand(c) {
       0.01
     )
   }
-  digit(s, c.skin, V(0.029, -0.006, -0.009), V(0.032, 0.017, 0.012), V(0.01, 0.012, 0.029), 0.013)
+  return s
+}
+function racketThumb(c) {
+  const s = new Shapes()
+  digit(s, c.skin, V(), V(0.003, 0.023, 0.021), V(-0.019, 0.018, 0.038), 0.013)
   return s
 }
 function racket(c) {
@@ -375,6 +379,8 @@ export function athlete(scene, rival = false, ghost = false) {
   const head = face(c, rival).build(mat, group),
     bat = racket(c).build(mat, group),
     hand = rightHand(c).build(mat, group)
+  const thumb = racketThumb(c).build(mat, hand)
+  thumb.position.set(0.029, -0.006, -0.009)
   const legs = [-1, 1].map((i) => [upperLeg(c, i), lowerLeg(c), shoe(c)].map((s) => s.build(mat, group)))
   const arms = [true, false].map((main) => [upperArm(c), forearm(c, main)].map((s) => s.build(mat, group)))
   const baseShadow = shadow(group, 0.55)
@@ -401,7 +407,7 @@ export function athlete(scene, rival = false, ghost = false) {
     fragmentShader: 'void main(){gl_FragColor=vec4(.017,.046,.111,.32);}',
   })
   if (!ghost)
-    for (const m of [torso, short, head, bat, hand, ...legs.flat(), ...arms.flat()]) {
+    for (const m of [torso, short, head, bat, hand, thumb, ...legs.flat(), ...arms.flat()]) {
       const flat = new T.Mesh(m.geometry, flatMat)
       flat.frustumCulled = false
       flat.renderOrder = -1
@@ -446,6 +452,7 @@ export function athlete(scene, rival = false, ghost = false) {
     bat.quaternion.copy(frame(body.bat.across, body.bat.d, body.bat.n))
     // Grip centre is the end of the IK chain. The thumb runs towards
     // the head and the fingers curl from the far side of the handle.
+    thumb.rotation.x = -0.86 * (body.thumb ?? 0)
     hand.position.copy(bat.position)
     hand.quaternion.copy(direction(body.bat.d, palmAxis(body)))
     baseShadow.position.set(body.pelvis.x, 0.005, body.pelvis.z)

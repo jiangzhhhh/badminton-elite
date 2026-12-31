@@ -49,14 +49,21 @@ export function backhand(style, lateral) {
 export function executeSwing(request, athlete, point, sign) {
   const { ability, motion, p, vel } = athlete
   const dx = point.x - sign * p.x, dz = point.z - sign * p.z
-  const back = backhand(motion.style, dz)
+  const back = motion.plan?.backhand ?? motion.backhand ?? backhand(motion.style, dz)
   const power = back ? ability.backhandPower : ability.forehandPower
   const rush = smooth(vel.length(), 1.5, 4.8)
   const braking = smooth(athlete.momentum.distanceTo(vel), 1, 3.5)
   const stretch = smooth(Math.hypot(dx, dz), 0.84, 1.45)
   const late = 1 - smooth(motion.load, 0.35, 0.98)
   const tired = wear(athlete)
-  const strain = (0.32 * rush + 0.39 * stretch + 0.17 * braking) / ability.balance + 0.28 * late + 0.3 * tired
+  // A fast ball along the torso leaves less space to swing. Stepping
+  // sideways or intercepting farther out restores that space on either side.
+  const incoming = request.incoming
+  const closing = incoming ? -incoming.x : 0
+  const offset = closing > 0 ? dz + incoming.z * Math.max(0, dx) / closing : dz
+  const jam = smooth(closing, 5, 11) * (1 - smooth(Math.abs(offset), 0.12, 0.46)) *
+    (1 - smooth(dx, 0.45, 1.1)) * (1 - smooth(Math.abs(point.y - 1.16), 0.32, 0.65))
+  const strain = (0.32 * rush + 0.39 * stretch + 0.17 * braking + 0.32 * jam) / ability.balance + 0.28 * late + 0.3 * tired
   const instability = clamp(strain / ability.control)
   // Soft blocks need little power. Larger swings demand a stable base
   // and become progressively more limited by the weaker side.
