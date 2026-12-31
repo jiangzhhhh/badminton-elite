@@ -37,6 +37,14 @@ const ui = {
   reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
 }
 audio.set(ui.sound)
+// Touch activation may only be granted on release. Retry synchronously
+// in the trusted event, even when the game consumed the press to unpause.
+for (const event of ['pointerup', 'touchend', 'click']) {
+  canvas.addEventListener(event, audio.unlock, { capture: true, passive: true })
+}
+document.addEventListener('visibilitychange', audio.restore)
+window.addEventListener('pageshow', audio.restore)
+window.addEventListener('focus', audio.restore)
 const game = new Session({
   best: +read('best', 0),
   event(id, data) {

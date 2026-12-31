@@ -3,7 +3,7 @@ import { impactSample, smashStrength } from './impact.js'
 // Synthesis only. Audio starts after a user gesture, including on iOS Safari.
 export function sound() {
   let ctx, master, noise
-  let enabled = true
+  let enabled = true, pending = null
   const impacts = new Map()
   const smashes = new Map()
   function playSample(cache, key, generate, rate, volume) {
@@ -21,10 +21,19 @@ export function sound() {
     src.connect(level).connect(master)
     src.start()
   }
+  // Keep only the latest impact while Web Audio starts. Never replay
+  // a stale rally when the browser finally grants permission.
+  function flushImpact() {
+    if (!pending || ctx.state !== 'running') return
+    const event = pending
+    pending = null
+    if (performance.now() - event.time <= 250) emit(event.id, event.data)
+  }
   function unlock() {
     if (!enabled || !window.AudioContext) return
     if (!ctx) {
       ctx = new AudioContext()
+      ctx.addEventListener('statechange', flushImpact)
       master = ctx.createGain()
       master.gain.value = 0.37
       master.connect(ctx.destination)
@@ -32,7 +41,7 @@ export function sound() {
       const data = noise.getChannelData(0)
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
     }
-    if (ctx.state === 'suspended' || ctx.state === 'interrupted') ctx.resume().catch(() => {})
+    if (ctx.state === 'suspended' || ctx.state === 'interrupted') ctx.resume().then(flushImpact).catch(() => {})
   }
   function tone(hz, end, duration, volume, delay = 0, type = 'sine') {
     const time = ctx.currentTime + delay
@@ -66,8 +75,16 @@ export function sound() {
     src.stop(time + duration)
   }
   function emit(id, data) {
-    if (!ctx || !enabled || ctx.state !== 'running') return
+    if (!ctx || !enabled || document.hidden) return
+    if (ctx.state !== 'running') {
+      if (id === 'hit' || id === 'opponent') {
+        pending = { id, data, time: performance.now() }
+        unlock()
+      }
+      return
+    }
     if (id === 'hit' || id === 'opponent') {
+      pending = null
       const smash = data?.type === 'smash' && Number.isFinite(data.exitSpeed)
       const strength = smash ? smashStrength(data.exitSpeed) : (data?.impact ?? 0.5)
       const rate = smash ? 0.94 + 0.1 * strength : 0.96 + 0.06 * (data?.quality ?? 0.8)
@@ -98,9 +115,14 @@ export function sound() {
   }
   return {
     unlock,
+    restore() {
+      if (document.hidden) pending = null
+      else if (ctx) unlock()
+    },
     emit,
     set(value) {
       enabled = value
+      if (!enabled) pending = null
       if (master) master.gain.value = value ? 0.37 : 0
     },
   }
