@@ -9,7 +9,7 @@ import { matchPose, onStrings } from './matchPose.js'
 import { ANKLE } from './movement.js'
 import { V, clamp, smooth } from './math.js'
 import { planSwing, rebound } from './strike.js'
-import { aim, fly, sample, descend } from './flight.js'
+import { aim, sliceAim, fly, sample, descend } from './flight.js'
 
 export const names = {
   clear: '高远',
@@ -132,13 +132,14 @@ export class Match {
     const m = this.players[i].motion
     const service = this.phase === 'serve'
     if (!service && m.plan?.miss) return
+    const cut = !service && cmd.type === 'drop' && m.plan?.style === 'overhead' && m.plan.point.x <= -3
     // With enough preparation, intercept a descending clear higher on the
     // same trajectory. Late gestures still get the ordinary contact window.
     if (!service && m.plan?.style === 'overhead' && this.beat - this.time > 0.34 && !m.takeoff) {
       const early = descend(this.flight, 2.58).t
       // Let a soft drop descend into reach of the open racket face.
-      this.contactAt = cmd.type === 'drop' ? this.beat : this.beat - 0.038
-      if (cmd.type === 'smash') this.contactAt = clamp(early, this.beat - 0.108, this.contactAt)
+      this.contactAt = cmd.type === 'drop' && !cut ? this.beat : this.beat - 0.038
+      if (cut || cmd.type === 'smash') this.contactAt = clamp(early, this.beat - 0.108, this.contactAt)
       m.plan.point = localPoint(i, sample(this.flight, this.contactAt).p)
     }
     const { p, v } = service ? this.ball : sample(this.flight, Math.max(this.time, this.contactAt))
@@ -158,9 +159,11 @@ export class Match {
     const safety = type === 'smash' ? 0.19 * smooth(cmd.charge, 0.5, 0.9) : 0
     const aimed = body && bodyFlight(localPoint(i, p), localPoint(i, opponent.p),
       localPoint(i, opponent.vel), type, margin)
-    const desired = aimed ? localPoint(i, aimed.pts[0].v)
+    const sliced = cut && type === 'drop' && !body ? sliceAim(p, end) : null
+    const desired = sliced ? sliced.velocity : aimed ? localPoint(i, aimed.pts[0].v)
       : delivery(p, end, type, 0.6 + 0.4 * cmd.charge, Math.max(safety, margin)).pts[0].v
     const request = planSwing(localPoint(i, v), localPoint(i, desired))
+    if (sliced) request.slice = sliced.slice
     request.incoming = localPoint(i, v)
     if (service) m.strike = request
     else {
@@ -207,8 +210,9 @@ export class Match {
     const out = rebound(localPoint(i, this.ball.v), posed.bat.n, velocity)
     if (!out || out.x <= 0) return miss()
     const swing = a.motion.strike
+    if (type === 'lift' && candidate.motion.style === 'low') swing.contactAxis = posed.bat.d.clone()
     if (!service) a.fatigue = clamp(a.fatigue + 0.065 * (swing.speed / 30) ** 2 / a.ability.endurance)
-    this.startFlight(i, type, quality * (swing.stability ?? 1), fly(p, localPoint(i, out)))
+    this.startFlight(i, type, quality * (swing.stability ?? 1), fly(p, localPoint(i, out), swing.slice))
   }
   startFlight(i, type, quality, flight) {
     const s = sign(i), a = this.players[i], p = this.ball.p

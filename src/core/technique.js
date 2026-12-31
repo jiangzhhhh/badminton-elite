@@ -471,7 +471,7 @@ export function updateMotion(g, i, dt) {
   m.hop = 0
   m.height = 0
   const smash = (i ? m.plan?.command : g.buffer)?.type === 'smash'
-  const jumpLead = (smash ? 0.23 : 0.167) * (1 - 0.23 * wear(a)) * (1 - 0.26 * m.rhythm.rush)
+  const jumpLead = (smash || m.strike?.slice ? 0.23 : 0.167) * (1 - 0.23 * wear(a)) * (1 - 0.26 * m.rhythm.rush)
   const eligible = incoming && !m.save && high && m.point.y > 2.05 && (i || g.buffer)
   // Limit a rushed take-off to the remaining preparation and avoid jumping
   // across a distant interception. Set the lateral impulse just once.

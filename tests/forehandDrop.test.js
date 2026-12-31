@@ -69,3 +69,35 @@ test('an unreachable forehand drop cannot be retried on the same falling shuttle
   assert.ok(m.age > 0.15)
   assert.ok(!g.events.some(e => e.id === 'hit'))
 })
+
+for (const i of [0, 1]) test(`player ${i} cuts across a high contact for a fast, low rear drop`, () => {
+  for (const lane of [-2, 0, 2]) {
+    const g = feed(i, 'clear', 6.1, 1.5, lane)
+    const m = g.players[i].motion
+    assert.ok(m.strike.slice > 0)
+    for (let n = 0; n < 300 && g.rally === 1; n++) g.step(1 / 120)
+    assert.equal(g.rally, 2)
+    const { bat } = matchPose(g, i, false)
+    const prior = matchPose(g, i, false, { ...m, age: -0.00001 }).bat
+    const angle = bat.p.clone().sub(prior.p).angleTo(bat.n)
+    assert.ok(angle > 0.45 && angle < 0.85)
+    const f = g.flight, launch = f.pts[0]
+    assert.ok(launch.p.y > 2.4 && f.apex.p.y - launch.p.y < 0.08)
+    assert.ok(f.over && f.cross.clearance < 0.32)
+    const crossing = f.pts.find(pt => pt.t >= f.cross.t)
+    assert.ok(launch.v.length() > 18 && crossing.v.length() < launch.v.length() * 0.4)
+    assert.ok(crossing.v.y < 0)
+    assert.ok(localPoint(i, f.land.p).distanceTo(V(1, 0.022, lane)) < 0.05)
+  }
+})
+
+test('a tired athlete takes some cut off a slower rear drop', () => {
+  const g = feed(0, 'clear', 6.1, 1.5, 0)
+  const a = g.players[0]
+  for (let n = 0; n < 300 && g.rally === 1; n++) {
+    a.fatigue = 0.8
+    g.step(1 / 120)
+  }
+  assert.equal(g.rally, 2)
+  assert.ok(g.flight.in && g.flight.land.p.x < 2.35)
+})

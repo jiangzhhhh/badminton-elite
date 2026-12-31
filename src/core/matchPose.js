@@ -259,7 +259,7 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
     back = m.style === 'backhandOverhead'
   const side = (m.backhand ?? backhand(m.style, target.z - pos.z)) ? -1 : 1
   const frontBack = m.style === 'net' && side < 0
-  const shot = m.plan ? (m.plan.command ?? game.buffer)?.type : m.shot
+  const shot = m.strike?.slice ? 'smash' : m.plan ? (m.plan.command ?? game.buffer)?.type : m.shot
   const stroke = back ? rearBackhand(t, m) : high ? overhead(t, shot, m)
     : frontBack ? frontBackhand(t, shot === 'lift') : compact(m.style, t, side, shot)
   const r = m.rhythm
@@ -386,6 +386,8 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   const direction = swing
     ? contactShaft(swing, axis, tangent, shaftCos(UPPER + LOWER - 0.004), shaftCos(0.14))
     : axis.multiplyScalar(cos).addScaledVector(tangent, Math.sqrt(1 - cos * cos))
+  // Keep a low lift on its contact axis while the body starts recovering.
+  if (swing?.contactAxis && t > 0) direction.lerp(swing.contactAxis, 1 - smooth(t, 0.025, 0.09)).normalize()
   if (softForehand && Math.abs(t) < 0.16) {
     fitForehandGrip(b, ray, direction, swing.normal, stroke.pole, t)
   }
@@ -500,8 +502,11 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
     const span = soft ? 0.14 : high ? 1.85 : back ? 1.47 : 1.15
     // Check the forward arc after impact while the shuttle clears the frame.
     const arcTime = high && t > 0 ? t / (1 + 12 * t) : t
-    const angle = span * Math.tanh(arcTime * swing.speed / (SHAFT * span))
+    // Cut across the cork while retaining the planned normal velocity.
+    const cut = swing.slice ? 0.52 + 0.26 * clamp(swing.slice) : 0
+    const angle = span * Math.tanh(arcTime * swing.speed / (SHAFT * span * Math.cos(cut)))
     const across = V().crossVectors(direction, swing.normal).normalize()
+    if (cut) across.applyAxisAngle(direction, cut)
     const arc = direction.clone().applyAxisAngle(across, angle)
     d.lerp(arc, blend).normalize()
     if ((!high && !back) || soft) wrist.lerp(target.clone().addScaledVector(direction, -SHAFT), blend)

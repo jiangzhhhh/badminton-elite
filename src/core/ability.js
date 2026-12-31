@@ -79,5 +79,10 @@ export function executeSwing(request, athlete, point, sign) {
   const drift = clamp((sign * athlete.momentum.z + dz) / 3, -1, 1)
   const normal = request.normal.clone().applyAxisAngle(up, -0.066 * drift * instability)
   normal.y += instability * (0.038 * late + 0.023 * stretch - 0.018 * sign * athlete.momentum.x / ability.runSpeed)
-  return { normal: normal.normalize(), speed, backhand: back, stability: 1 - instability }
+  // A slower swing imparts less spin. Open the face slightly when
+  // fatigued, before contact, without steering the outgoing shuttle.
+  const transferRatio = request.slice ? speed / request.speed : 1
+  const slice = request.slice && request.slice * transferRatio ** 3
+  normal.y += 0.28 * (1 - transferRatio)
+  return { normal: normal.normalize(), slice, speed, backhand: back, stability: 1 - instability }
 }

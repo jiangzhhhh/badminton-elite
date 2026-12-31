@@ -12,14 +12,14 @@ export function inside(p) {
 const drag = (speed) => 0.193 - 0.024 * clamp((speed - 7) / 45)
 
 // Midpoint integration is stable even for the steep initial deceleration of a smash.
-export function advance(p, v, h = DT) {
+export function advance(p, v, h = DT, extra = 0) {
   const speed = v.length()
-  const k = 1 - h * 0.5 * speed * drag(speed)
+  const k = 1 - h * 0.5 * speed * (drag(speed) + extra)
   const x = v.x * k,
     y = v.y * k - G * h * 0.5,
     z = v.z * k
   const mid = Math.hypot(x, y, z),
-    loss = h * drag(mid) * mid
+    loss = h * (drag(mid) + extra) * mid
   p.x += h * x
   p.y += h * y
   p.z += h * z
@@ -49,8 +49,48 @@ export function aim(p, target, time) {
   return v
 }
 
+// Gameplay approximation of skirt braking after a glancing strike.
+// No knowledge of the net or intended landing point during flight.
+const sliceDrag = (strength, step) => strength * Math.min(1, ((step - 0.5) * DT / 0.42) ** 2)
+
+// Shoot in the vertical plane through the target. Tune the cut for range
+// and correct elevation from the measured tape error on each trial.
+export function sliceAim(origin, end) {
+  const axis = diff(end, origin).setY(0)
+  const range = axis.length()
+  const net = range * origin.x / (origin.x - end.x)
+  const height = netHeight(origin.z + axis.z * net / range) + CORK + 0.2
+  const pace = clamp(23 + 3 * (net - 5) + 4 * Math.max(0, range - net - 2), 18, 38)
+  let rise = (height - origin.y + 0.55) * pace / net
+  let lo = 0, hi = 4.2, slice
+  const p = V(), v = V()
+  for (let trial = 0; trial < 30; trial++) {
+    slice = (lo + hi) / 2
+    p.set(0, origin.y, 0)
+    v.set(pace, rise, 0)
+    let crossing
+    for (let i = 1; i <= 600; i++) {
+      const x = p.x, y = p.y
+      advance(p, v, DT, sliceDrag(slice, i))
+      if (x < net && p.x >= net) crossing = lerp(y, p.y, (net - x) / (p.x - x))
+      if (p.y <= CORK) {
+        p.x = lerp(x, p.x, (y - CORK) / (y - p.y))
+        break
+      }
+    }
+    if (crossing !== undefined && Math.abs(height - crossing) > 0.001) {
+      rise += (height - crossing) * pace / net
+      continue
+    }
+    if (Math.abs(p.x - range) < 0.001) break
+    if (p.x > range) lo = slice
+    else hi = slice
+  }
+  return { velocity: axis.multiplyScalar(pace / range).setY(rise), slice }
+}
+
 // Flight owns every observed bounce or net strike, including faulty serves.
-export function fly(origin, velocity) {
+export function fly(origin, velocity, slice = 0) {
   const p = origin.clone(),
     v = velocity.clone()
   const pts = [{ p: p.clone(), v: v.clone(), t: 0 }]
@@ -60,7 +100,7 @@ export function fly(origin, velocity) {
     land = null
   for (let i = 1; i <= 1200; i++) {
     const prev = pts[i - 1].p
-    advance(p, v)
+    advance(p, v, DT, sliceDrag(slice, i))
     if (!cross && prev.x * p.x <= 0 && Math.abs(p.x - prev.x) > 1e-9) {
       const f = prev.x / (prev.x - p.x)
       const q = mix(prev, p, f)
