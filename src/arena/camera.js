@@ -217,33 +217,50 @@ export function orbitView(game, aspect, ui) {
   return betweenViews(primary, director(game, aspect, q < 1 ? 1 : 2), Math.abs(q - 1))
 }
 
-// Track along the centre line toward the net. Fixed yaw and pitch keep
-// the net level and the vanishing point stationary throughout the dolly.
-const baseline = V(-10.8, 7.65, 0)
-export function matchCamera(aspect) {
-  return {
+// A longer lens fills the screen without exaggerating the difference
+// between the two halves. Keep the optical axis on the centre line.
+const baseline = V(-16.5, 7.6, 0)
+const serviceFrame = 0.61
+
+function frameCourt(camera) {
+  const q = camera.push
+  camera.eye.copy(baseline).multiplyScalar(1 - 0.11 * q)
+  // Keep the net centred as the focal length changes.
+  camera.down = 0.45
+  camera.focus = Math.min(1.24 + 0.95 * q, camera.widthLimit)
+}
+
+export function matchCamera(aspect, game) {
+  const camera = {
     eye: baseline.clone(),
     near: 3.8,
     yaw: Math.PI / 2,
-    down: 0.634,
-    focus: Math.min(0.848, aspect * 0.97),
-    push: 0,
+    widthLimit: aspect * 1.41,
+    push: game?.phase === 'serve' ? serviceFrame : 0,
     velocity: 0,
-    maxPush: lerp(0.045, 0.14, smooth(aspect, 0.48, 0.98)),
   }
+  frameCourt(camera)
+  return camera
 }
 
 export function followMatch(camera, game, dt) {
-  let target = 0
+  let target = game.phase === 'serve' ? serviceFrame : 0
   if (game.phase === 'live') {
     const [near, far] = game.players
-    const next = sample(game.flight, game.time + 0.36).p
+    const next = sample(game.flight, game.time + 0.42).p
     const height = Math.max(game.ball.p.y, next.y)
     const depth = Math.max(Math.abs(game.ball.p.x), Math.abs(next.x))
     const spread = far.p.x - near.p.x
     const rear = Math.max(-near.p.x, game.receiver === 0 ? -game.goal.x : 0)
     const close = 0.55 * (1 - smooth(spread, 3, 10)) + 0.45 * (1 - smooth(depth, 1, 6))
-    target = close * (1 - smooth(height, 2.6, 4.5)) * (1 - smooth(rear, 4.3, 6.15))
+    // Reserve headroom under the score as the far player retreats.
+    // Anticipate the lift rather than zooming back in at its apex.
+    const farDepth = Math.max(far.p.x, game.receiver === 1 ? game.goal?.x ?? 0 : 0)
+    const headroom = 1 - 0.58 * smooth(farDepth, 2.1, 5.6)
+    const upper = game.flight.apex
+    const arc = upper.t > game.time && upper.t - game.time < 0.6 ? Math.max(height, upper.p.y) : height
+    target = Math.min(headroom, 0.48 + 0.52 * close) *
+      (1 - smooth(arc, 2.35, 4.1)) * (1 - smooth(rear, 3.6, 6.1))
   }
   // Exact critically damped spring. Pull back faster to reveal a high
   // clear, but ease into the forecourt without chasing each shuttle bounce.
@@ -253,5 +270,5 @@ export function followMatch(camera, game, dt) {
   const decay = Math.exp(-omega * dt)
   camera.push = clamp(target + (error + drive * dt) * decay)
   camera.velocity = (camera.velocity - omega * drive * dt) * decay
-  camera.eye.copy(baseline).multiplyScalar(1 - camera.maxPush * camera.push)
+  frameCourt(camera)
 }

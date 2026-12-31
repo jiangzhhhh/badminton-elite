@@ -1,8 +1,8 @@
 # AERIS 羽境
 
-## 4.7.0 · 街机羽毛球
+## 4.8.0 · 街机羽毛球
 
-[开始比赛](https://jiangzhhhh.github.io/badminton-elite/?v=4.7.0) · [离线版](https://jiangzhhhh.github.io/badminton-elite/releases/4.7.0/AERIS-4.7.0.zip)
+[开始比赛](https://jiangzhhhh.github.io/badminton-elite/?v=4.8.0) · [离线版](https://jiangzhhhh.github.io/badminton-elite/releases/4.8.0/AERIS-4.8.0.zip)
 
 横屏打开就是一场单打，先拿 11 分获胜。看准对手的位置，把球打向空当。
 
@@ -15,16 +15,16 @@
 - 左后场来球时，有时间绕到位就用正手头顶球，来不及绕位时转身打反手。支撑脚落地和躯干转动会影响反手发力。
 - 正反手力量、跑动和体能会影响回球。提前到位、稳住身体更容易打深，急停或伸手救球时方向更难控制。连续折返、起跳和重击会消耗体力。疲劳时架拍变低、回位变慢，分间休息可以恢复部分体力。
 - 扣杀爆响随出球瞬间的球速变化。
-- 底线镜头根据球路和双方站位自动推拉。按住选点时镜头锁定，松开后恢复跟随。
+- 底线镜头在发球时拉近，网前对拉时进一步推近。遇到高远球或球员退向后场时，镜头自动拉远。按住选点时镜头锁定，松开后恢复跟随。
 - 双指轻点或鼠标右键暂停，轻点继续。比赛结束后轻点再来一局。
 
-保留旧版的 [动作实验室](https://jiangzhhhh.github.io/badminton-elite/?mode=coach&v=4.7.0) 和 [快照编辑器](https://jiangzhhhh.github.io/badminton-elite/?mode=studio&v=4.7.0)。
+保留旧版的 [动作实验室](https://jiangzhhhh.github.io/badminton-elite/?mode=coach&v=4.8.0) 和 [快照编辑器](https://jiangzhhhh.github.io/badminton-elite/?mode=studio&v=4.8.0)。
 
 ![AERIS 街机羽毛球横屏比赛](media/match.jpg)
 
 ## 旧版训练入口
 
-**[进入正手高远球实验室](https://jiangzhhhh.github.io/badminton-elite/?mode=coach&v=4.7.0)**　·　[自由对练](https://jiangzhhhh.github.io/badminton-elite/?mode=rally&v=3.2.0)　·　[正手发球](https://jiangzhhhh.github.io/badminton-elite/?mode=serve&v=3.2.0)　·　[下载离线版](https://jiangzhhhh.github.io/badminton-elite/releases/3.2.0/AERIS-3.2.0.zip)
+**[进入正手高远球实验室](https://jiangzhhhh.github.io/badminton-elite/?mode=coach&v=4.8.0)**　·　[自由对练](https://jiangzhhhh.github.io/badminton-elite/?mode=rally&v=3.2.0)　·　[正手发球](https://jiangzhhhh.github.io/badminton-elite/?mode=serve&v=3.2.0)　·　[下载离线版](https://jiangzhhhh.github.io/badminton-elite/releases/3.2.0/AERIS-3.2.0.zip)
 
 ## 3.2.0 · 跟着运动员做实验
 

@@ -34,7 +34,7 @@ export function arcade(canvas, c, engine, audio) {
     if (!w || !h) return
     const css = getComputedStyle(canvas)
     clear()
-    camera = matchCamera(w / h)
+    camera = matchCamera(w / h, g)
     top = parseFloat(css.getPropertyValue('--safe-top')) || 0
     bottom = h - (parseFloat(css.getPropertyValue('--safe-bottom')) || 0)
     u = Math.min(w / 850, h / 660, 1.42)

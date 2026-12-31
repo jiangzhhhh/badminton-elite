@@ -128,3 +128,49 @@ test('baseline dolly reacts to both players and anticipates the arc without chan
   g.phase = 'point'
   assert.ok(advance(90) > wide - 0.01)
 })
+
+test('service opens close on landscape displays, below the scoreboard and inside both baselines', () => {
+  for (const [w, h] of [[2048, 915], [1366, 1024], [1194, 834], [844, 390]]) {
+    const g = new Match()
+    const glass = view(w, h)
+    const camera = matchCamera(w / h, g)
+    glass.set(camera)
+    const [nearX, nearY] = glass.project(V(-6.7, 0, -3.05))
+    const [, farY] = glass.project(V(6.7, 0, 0))
+    const [, head] = glass.project(g.players[1].p.clone().setY(2))
+    assert.ok(nearX > 0 && nearY < h && nearY - farY > h * 0.65)
+    assert.ok(head > h * 0.12)
+    const p = V(5.4, 0, -1.8)
+    const [x, y] = glass.project(p)
+    followMatch(camera, g, 0.1)
+    glass.set(camera)
+    assert.ok(pickLanding(glass, x, y, targetArea(true, g.ball.p.z), 0.01).distanceTo(p.setY(0.022)) < 1e-6)
+  }
+})
+
+test('a lift out of a tight net exchange stays visible throughout the pullback', () => {
+  const g = new Match()
+  const camera = matchCamera(4 / 3, g)
+  const glass = view(1366, 1024)
+  g.phase = 'live'
+  g.receiver = 1
+  g.players[0].p.x = -1.2
+  g.players[1].p.x = 1.3
+  g.flight = delivery(V(-1, 1.9), V(1, 0.022), 'drop', 0.6)
+  g.ball = g.flight.pts[0]
+  g.time = 0
+  for (let i = 0; i < 90; i++) followMatch(camera, g, 1 / 60)
+  const close = camera.focus
+  g.flight = delivery(V(-1, 1.2, -2), V(6.5, 0.022, 2), 'lift', 1)
+  g.goal = V(6, 0, 2)
+  for (const q of g.flight.pts) {
+    g.ball = q
+    const dt = q.t - g.time
+    g.time = q.t
+    followMatch(camera, g, dt)
+    glass.set(camera)
+    const [x, y] = glass.project(q.p)
+    assert.ok(x > 0 && x < 1366 && y > 0 && y < 1024)
+    if (q === g.flight.apex) assert.ok(camera.focus < close * 0.85)
+  }
+})

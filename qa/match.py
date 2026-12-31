@@ -16,16 +16,21 @@ with sync_playwright() as pw:
         page.add_init_script(DRAWING.replace('SEED', '123'))
         page.add_init_script('Math.random=()=>0.37')
         page.add_init_script("""
-          // Track the first projected corner of the selectable court.
+          // Track projected near and far edges of the selectable court.
           const ctx = CanvasRenderingContext2D.prototype
-          const move = ctx.moveTo, stroke = ctx.stroke
+          const move = ctx.moveTo, line = ctx.lineTo, stroke = ctx.stroke
           ctx.moveTo = function(x,y) {
             this.corner = [x,y]
+            this.farY = y
             return move.call(this,x,y)
+          }
+          ctx.lineTo = function(x,y) {
+            this.farY = Math.min(this.farY, y)
+            return line.call(this,x,y)
           }
           ctx.stroke = function(...args) {
             if (this.canvas.isConnected && this.strokeStyle.startsWith('rgba(213, 255, 74,'))
-              drawing.corner = this.corner
+              drawing.corner = this.corner?.concat(this.farY)
             return stroke.apply(this,args)
           }
           window.impacts = []
@@ -67,16 +72,22 @@ with sync_playwright() as pw:
         tap(597, 420)
         wait('点击对角区发球')
         assert page.evaluate("shoes") == []
-        tap(530, 295)
+        # Derive targets from the projected court instead of a fixed zoom.
+        def target(depth):
+            _, near, far = page.evaluate('drawing.corner')
+            return round(near + (far - near) * depth)
+
+        tap(530, target(0.65))
         wait('发球')
         wait('点击对方半场回球')
         assert page.evaluate("impacts") == [True, True]
         # Hold an incoming shot for several rendered frames. The floor
         # must stay still even as the shuttle and players keep moving.
+        short_y = target(0.24)
         if touch:
-            cdp.send('Input.dispatchTouchEvent', dict(type='touchStart', touchPoints=[dict(id=1,x=657,y=370)]))
+            cdp.send('Input.dispatchTouchEvent', dict(type='touchStart', touchPoints=[dict(id=1,x=657,y=short_y)]))
         else:
-            page.mouse.move(657, 370)
+            page.mouse.move(657, short_y)
             page.mouse.down()
         wait('松手确认')
         frame, corner = page.evaluate('[drawing.id,drawing.corner]')
@@ -88,7 +99,7 @@ with sync_playwright() as pw:
         else:
             page.mouse.up()
         wait('轻吊')
-        tap(525, 267)
+        tap(525, target(0.92))
         wait('高远')
         wait('已瞄准 · 可改点')
         page.wait_for_function("()=>drawing.has('高远') && !drawing.has('已瞄准 · 可改点')", timeout=90000)
