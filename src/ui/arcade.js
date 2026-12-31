@@ -188,7 +188,7 @@ export function arcade(canvas, c, engine, audio) {
       red,
       ball: g.ball,
       score: g.score,
-      corkDirection: corkDirection(g.last?.incoming, g.ball.v, g.time),
+      corkDirection: corkDirection(g.last?.incoming, g.ball.v, g.time, g.last?.tumble),
       size: 1.85,
     })
     c.drawImage(image, 0, 0, w, h)

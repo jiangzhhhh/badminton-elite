@@ -245,6 +245,9 @@ export class Match {
     const out = rebound(localPoint(i, this.ball.v), posed.bat.n, velocity)
     if (!out || out.x <= 0) return miss()
     const swing = a.motion.strike
+    // A jammed stroke must unwind from the same constrained shoulder
+    // solution. Re-solving against a departing cork can flip the torso.
+    if (!service && !a.motion.save) swing.reachOffsets = posed.reachOffsets
     if (type === 'lift' && candidate.motion.style === 'low') swing.contactAxis = posed.bat.d.clone()
     if (!service) a.fatigue = clamp(a.fatigue + 0.065 * (swing.speed / 30) ** 2 / a.ability.endurance)
     const launch = localPoint(i, out)
@@ -284,7 +287,7 @@ export class Match {
       // the shuttle. Otherwise intercept on the racket foot, across the body.
       const around = Math.hypot(q.p.x + s * 0.55 - runner.p.x, q.p.z + s * 0.24 - runner.p.z)
       const shot = chooseStroke(s * q.p.x, q.p.y, -s * q.p.z,
-        -s * (q.p.z - runner.p.z), q.t - reaction - around / speed)
+        -s * (q.p.z - runner.p.z), q.t - reaction - around / speed, s * q.v.x)
       const dx = q.p.x + s * shot.forward - runner.p.x,
         dz = q.p.z + s * shot.across - runner.p.z
       const gap = Math.max(0, Math.hypot(dx, dz) - Math.max(0, q.t - reaction - 0.08) * speed - 0.44)
@@ -303,7 +306,8 @@ export class Match {
       this.goal = V(s * clamp(s * end.x + 0.55, 0.55, 6.64), 0, clamp(end.z, -2.94, 2.94))
       this.beat = f.duration
     } else this.beat = bestTime
-    this.last = { type, i, quality, incoming: this.ball.v.clone() }
+    const tumble = type === 'drop' ? (a.motion.plan?.backhand ? -1 : 1) * a.motion.form.brush : 0
+    this.last = { type, i, quality, incoming: this.ball.v.clone(), tumble }
     this.contactAt = this.beat
     // With constant shuttle mass, the velocity change gives a common
     // impulse scale for the racket response and sound, including blocks.
@@ -317,13 +321,21 @@ export class Match {
     const old = runner.motion
     if (old.phase === 'recover' && old.load > 0) {
       const pose = matchPose(this, this.receiver, false)
+      const past = matchPose(this, this.receiver, false, { ...old, age: old.age - 1 / 120 })
+      // Retain the outgoing velocities, not just a snapshot of the guard.
+      const velocity = (now, before) => now.clone().sub(before).multiplyScalar(120).clampLength(0, 5)
       old.exit = {
+        handSpeed: velocity(pose.arm[2].clone().sub(pose.r), past.arm[2].clone().sub(past.r)),
+        shaftSpeed: velocity(pose.bat.d, past.bat.d),
+        offSpeed: velocity(pose.off[2].clone().sub(pose.l), past.off[2].clone().sub(past.l)),
         time: 0, duration: Math.min(0.145, this.beat * 0.45),
         hand: pose.arm[2].clone().sub(pose.r), off: pose.off[2].clone().sub(pose.l),
         shaft: pose.bat.d, twist: pose.twist,
       }
     }
-    planReception(runner, this.receiver, this.goal, sample(f, this.contactAt).p, choice)
+    const meet = sample(f, this.contactAt)
+    const pace = smooth(f.pts[0].v.length(), 13, 24) * smooth(meet.v.length(), 4, 10)
+    planReception(runner, this.receiver, this.goal, meet.p, choice, pace)
     if (i && f.over && this.nextTarget) {
       const target = this.nextTarget, height = runner.motion.plan.point.y
       const command = this.nextAttack ? attackPlacement({ target }, height) : placement(target, height, false)
@@ -382,7 +394,9 @@ export class Match {
       }
       const limit = Math.min(speed, Math.sqrt(2 * a.ability.acceleration * v.length()))
       v.multiplyScalar(8).clampLength(0, limit)
-      const recovery = a.motion.style === 'net' ? 0.11 : 0.23 - 0.118 * r.attack
+      const form = a.motion.form
+      const recovery = (a.motion.style === 'net' ? 0.11 : 0.23 - 0.118 * r.attack)
+        + 0.081 * form.scoop * form.late - 0.042 * form.block * (1 - form.scoop)
       const delay = chasing ? (manual ? 0 : reaction) : recovery
       if (this.time < delay) {
         // Carry the previous recovery step through the visual reaction

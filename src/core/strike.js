@@ -21,11 +21,14 @@ export function planSwing(incoming, desired) {
   return { normal, speed: clamp(speed, 0.45, 48) }
 }
 
-export function netHead(stroke, target, age) {
+export function netHead(stroke, target, age, brush = 0, scoop = 0, kill = 0) {
   const { normal, speed } = stroke
   // Check the net stroke after impact so the grip cannot chase the outgoing cork.
-  const travel = age < 0 ? 0.19 : 0.028
-  return target.clone().addScaledVector(normal, travel * Math.tanh(speed * age / travel))
+  const travel = age < 0 ? 0.19 + 0.055 * scoop : 0.028 + 0.083 * scoop + 0.065 * kill
+  const head = target.clone().addScaledVector(normal, travel * Math.tanh(speed * age / travel))
+  // Slice across the cork tangent to the bed, never adding normal impulse.
+  const tangent = V(normal.z, 0, -normal.x).normalize()
+  return head.addScaledVector(tangent, brush * 0.088 * Math.tanh(age / 0.056))
 }
 
 export function contactShaft(stroke, axis, tangent, minCos, maxCos) {
@@ -41,7 +44,13 @@ export function contactShaft(stroke, axis, tangent, minCos, maxCos) {
 
 // The light skirt trails the cork while the shuttle turns over. Keep the
 // simulated velocity unchanged and rotate only the visible shuttle axis.
-export function corkDirection(incoming, velocity, age) {
+export function corkDirection(incoming, velocity, age, tumble = 0) {
+  if (tumble && age > 0 && age < 0.38) {
+    const base = corkDirection(incoming, velocity, age)
+    const axis = V(velocity.z, 0, -velocity.x).normalize()
+    const wobble = Math.sin(age * 42) * Math.exp(-6 * age) * (1 - smooth(age, 0.25, 0.38))
+    return base.clone().applyAxisAngle(axis, 2.35 * tumble * wobble)
+  }
   if (!incoming || age >= 0.1) return velocity
   const from = incoming.clone().normalize()
   const axis = V().crossVectors(from, velocity)
