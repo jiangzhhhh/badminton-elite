@@ -1,4 +1,3 @@
-import { shoeSample } from './shoes.js'
 import { impactSample, smashStrength } from './impact.js'
 
 // Synthesis only. Audio starts after a user gesture, including on iOS Safari.
@@ -7,7 +6,6 @@ export function sound() {
   let enabled = true
   const impacts = new Map()
   const smashes = new Map()
-  const shoes = new Map()
   function playSample(cache, key, generate, rate, volume) {
     if (!cache.has(key)) {
       const waveform = generate(ctx.sampleRate)
@@ -77,13 +75,6 @@ export function sound() {
       const levels = smash ? 24 : 8
       const power = Math.round(strength * levels) / levels
       playSample(smash ? smashes : impacts, power, hz => impactSample(hz, power, smash), rate, volume)
-    } else if (id === 'shoe') {
-      const variant = (data.step + (data.opponent ? 2 : 0)) % 4
-      const rate = 1 + 0.035 * Math.sin(data.step * 2.4)
-      const volume = (0.21 + 0.16 * data.pressure) * (data.opponent ? 0.52 : 1)
-      const pressure = Math.round(data.pressure * 8) / 8
-      playSample(shoes, `${pressure}:${variant}`,
-        hz => shoeSample(hz, pressure, variant), rate, volume)
     } else if (id === 'applause') {
       hush(980, 1450, 0.42, 0.2, 0.12)
       for (let i = 0; i < 24; i++) {

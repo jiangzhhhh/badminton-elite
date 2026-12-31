@@ -1,3 +1,4 @@
+import { limits, relative, anklePitch } from './joints.js'
 import { microMotion } from './microMotion.js'
 import { backhand, wear } from './ability.js'
 import { V, clamp, smooth, mix, lerp, yawR } from './math.js'
@@ -54,6 +55,26 @@ function whip(t, shot, dir, lag) {
   const radius = Math.sqrt(Math.max(0, 1 - lateral * lateral))
   return V(radius * Math.sin(tilt), radius * Math.cos(tilt), lateral)
 }
+// Back to the net, lift the elbow out toward the sideline while the
+// folded forearm trails. The shoulder follows the spring-driven hip turn.
+function rearBackhand(t, m) {
+  const lead = smooth(t, -0.186, -0.092)
+  const elbow = mix(V(-0.36, -0.83, -0.43), V(0.14, 0.34, -0.91), lead).normalize()
+  const fore = mix(V(-0.46, 0.84, -0.3), V(-0.83, 0.38, 0.4), lead).normalize()
+  return {
+    hand: elbow.clone().multiplyScalar(UPPER).addScaledVector(fore, LOWER),
+    pole: elbow.lerp(V(-0.62, -0.5, -0.55), smooth(t, -0.107, -0.018)),
+    turn: 2.53 - 1.02 * m.torsion - 0.9 * smooth(t, 0.025, 0.32),
+    extension: smooth(t, -0.103, 0),
+    // Chest-local balance arm opens out on the drive, then folds back in.
+    free: mix(V(0.29, -0.25, -0.2), V(0.12, -0.43, -0.33), lead * (1 - smooth(t, 0.04, 0.28))),
+    shaft: mix(V(-0.41, 0.83, 0.32), V(-0.8, -0.41, -0.12), lead).normalize(),
+    finish: V(0.46, 0.025, -0.24),
+    finishShaft: V(0.84, 0.24, -0.56),
+    follow: smooth(t, 0.015, 0.235),
+  }
+}
+
 function compact(style, t, side, shot) {
   const serve = style === 'serve',
     low = style === 'low' || serve
@@ -84,7 +105,8 @@ function supportedTrunk(f, lean, bend, turn, raise, hip, side) {
     const d = delta.length()
     if (d > radius) p.addScaledVector(delta, radius / d - 1)
   }
-  return trunk({ ...f, p }, lean, bend, turn, raise, hip, side)
+  return trunk({ ...f, p }, clamp(lean, -0.55, 1.05), bend,
+    relative(turn, hip, limits.trunk), raise, hip, clamp(side, -0.64, 0.64))
 }
 
 // Solve only the distance the arm and shaft cannot cover. Each column is
@@ -142,10 +164,11 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   const serving = m.phase === 'serve'
   const target = serving ? localPoint(i, game.ball.p) : (m.point ?? pos)
   const t = m.age,
-    high = m.style === 'overhead'
+    high = m.style === 'overhead',
+    back = m.style === 'backhandOverhead'
   const side = backhand(m.style, target.z - pos.z) ? -1 : 1
   const shot = m.plan ? (m.plan.command ?? game.buffer)?.type : m.shot
-  const stroke = high ? overhead(t, shot, m) : compact(m.style, t, side, shot)
+  const stroke = back ? rearBackhand(t, m) : high ? overhead(t, shot, m) : compact(m.style, t, side, shot)
   const swing = m.strike
   const net = m.style === 'net' && swing
   if (net) {
@@ -161,7 +184,7 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   const bend = 0.069 + 0.09 * m.reach - 0.043 * load * stroke.extension * (1 - stroke.follow)
   const arch = high ? smooth(t, -0.31, -0.148) * (1 - smooth(t, -0.146, -0.004)) : 0
   const overheadLean = -0.117 - 0.25 * arch + 0.55 * smooth(t, -0.135, 0.117)
-  const lean = 0.14 * sag + 0.037 * idle.lean + lerp(0.18 + 0.084 * (m.retreat ?? 0), high ? overheadLean : 0.25 + 0.24 * m.reach, load)
+  const lean = 0.14 * sag + 0.037 * idle.lean + lerp(0.18 + 0.084 * (m.retreat ?? 0), back ? -0.08 : high ? overheadLean : 0.25 + 0.24 * m.reach, load)
   const turn = 0.06 * idle.shift + lerp(-0.18 - 1.03 * (m.retreat ?? 0), stroke.turn, load)
   // Sit over the back shoe, drive the hips under the shoulders and
   // keep the upper body moving forward while the legs switch.
@@ -177,7 +200,7 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
     yaw: 0,
   }
   const raise = 0.025 + 0.046 * load + 0.007 * idle.breath
-  let sideBend = high ? 0.16 * load * stroke.extension : 0
+  let sideBend = back ? -0.22 * load : high ? 0.16 * load * stroke.extension : 0
   let b = supportedTrunk(f, lean, bend, turn, raise, m.hip, sideBend)
   const stretch =
     clamp((target.distanceTo(b.r) - 1.13) / 0.32) * (high ? smooth(t, -0.21, -0.06) : stroke.extension) * (1 - stroke.follow) * load
@@ -218,10 +241,19 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   const direction = swing
     ? contactShaft(swing, axis, tangent, shaftCos(UPPER + LOWER - 0.004), shaftCos(0.14))
     : axis.multiplyScalar(cos).addScaledVector(tangent, Math.sqrt(1 - cos * cos))
-  if (high && swing && t < 0) {
+  if (back && swing && Math.abs(direction.dot(swing.normal)) < 1e-5) {
+    // Rotate the grip around the string normal, preserving the planned
+    // face while extending the forearm without locking the elbow.
+    const projected = axis.dot(direction)
+    if (projected > 0.001) {
+      const angle = Math.acos(clamp(shaftCos(0.595) / projected, -1, 1))
+      direction.applyAxisAngle(swing.normal, Math.min(0.5, angle))
+    }
+  }
+  if ((high || back) && swing && t < 0) {
     // Lead with the elbow, extending towards the expected grip before
     // settling onto the exact, reach-limited contact orientation.
-    const up = V(0.36, 1, 0).normalize()
+    const up = (back ? V(-0.4, 1, -0.41) : V(0.36, 1, 0)).normalize()
     direction.lerp(up, 1 - smooth(t, -0.068, 0)).normalize()
   }
   const contact = ray.addScaledVector(direction, -SHAFT)
@@ -235,14 +267,27 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   const wrist = mix(V(0.4, -0.115, 0.135), movingHand, load).add(b.r)
   const shaft = high
     ? whip(t, shot, direction, stroke.lag)
-    : stroke.shaft.lerp(direction, extension).lerp(stroke.finishShaft, follow).normalize()
+    : stroke.shaft.lerp(direction, back && t < 0 ? smooth(t, -0.03, 0) : extension).lerp(stroke.finishShaft, follow).normalize()
   const d = mix(V(0.6, 0.76, 0.22), shaft, load).normalize()
   // Perturb the grip before IK. The planted feet and the non-racket
   // hand holding the shuttle retain their world-space targets.
   wrist.y += 0.021 * idle.grip - 0.092 * sag
   if (idle.grip || sag) d.applyAxisAngle(V(0, 0, 1), 0.088 * idle.grip - 0.27 * sag)
-  const pole = mix(V(-0.3, -0.52, 1), stroke.pole, load).lerp(V(0.14, -0.45, 0.81), follow)
-  const off = mix(V(0.335, -0.19, -0.15), stroke.free, load).add(b.l)
+  const pole = mix(V(-0.3, -0.52, 1), stroke.pole, load).lerp(back ? V(-0.2, -0.81, -0.45) : V(0.14, -0.45, 0.81), follow)
+  if (back) {
+    const guide = b.side.clone().addScaledVector(b.spine, -0.6).addScaledVector(b.front, 0.3)
+    pole.lerp(guide, smooth(load, 0, 0.55) * smooth(t, -0.19, -0.095))
+  }
+  const off = V(0.335, -0.19, -0.15)
+  let offPole
+  if (back) {
+    // Rotate both IK targets with the shoulder before the torso turns away.
+    const weight = smooth(load, 0, 0.45)
+    const local = (x, y, z) => b.front.clone().multiplyScalar(x).addScaledVector(b.spine, y).addScaledVector(b.side, z)
+    off.lerp(local(stroke.free.x, stroke.free.y, stroke.free.z), weight)
+    offPole = V(-0.38, -0.36, -1.12).lerp(local(-0.86, -0.64, -0.38), weight)
+  } else off.lerp(stroke.free, load)
+  off.add(b.l)
   if (serving) off.lerp(target, 1 - smooth(t, -0.13, -0.025))
   if (charging && game.receiver === i && game.phase === 'live') wrist.y += 0.06 * (1 - load)
   const normal = V(1, shot === 'smash' ? -0.28 : 0.16, -0.8 * (1 - extension) * load + 0.64 * follow * load)
@@ -253,17 +298,23 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
     // Check the racket on drops and tired, low-speed swings to avoid
     // catching the shuttle during the follow-through.
     const soft = (shot === 'drop' || swing.speed < 7) && t > 0
-    const blend = load * (1 - (soft ? smooth(t, 0.075, 0.175) : smooth(Math.abs(t), 0.008, high ? 0.075 : 0.11)))
-    const span = soft ? 0.14 : high ? 1.85 : 1.15
+    const release = soft ? smooth(t, 0.075, 0.175)
+      : back ? smooth(Math.abs(t), 0.035, 0.107)
+      : smooth(Math.abs(t), 0.008, high ? 0.075 : 0.11)
+    const blend = load * (1 - release)
+    const span = soft ? 0.14 : high ? 1.85 : back ? 1.47 : 1.15
     const angle = span * Math.tanh(t * swing.speed / (SHAFT * span))
     const across = V().crossVectors(direction, swing.normal).normalize()
     const arc = direction.clone().applyAxisAngle(across, angle)
     d.lerp(arc, blend).normalize()
-    if (!high || soft) wrist.lerp(target.clone().addScaledVector(direction, -SHAFT), blend)
+    if ((!high && !back) || soft) wrist.lerp(target.clone().addScaledVector(direction, -SHAFT), blend)
   }
-  b.footPitch = [...m.pitch]
-  b.footYaw = [...m.footYaw]
-  const pronation = high ? load * (0.46 * smooth(t, 0, 0.11) - 0.22 * arch) : 0
+  b.footYaw = m.footYaw.map((angle, k) => relative(angle, b.pelvisYaw + (k ? -0.33 : 0.33), limits.toe))
+  b.footPitch = m.pitch.map((angle, k) => anklePitch(b.legs[k], b.footYaw[k], angle))
+  // Forearm supination opens the folded racket into the strike.
+  const roll = back
+    ? load * (0.44 * (1 - smooth(t, -0.096, 0)) - 0.34 * smooth(t, 0, 0.085))
+    : high ? load * (0.46 * smooth(t, 0, 0.11) - 0.22 * arch) : 0
   // A short recoil against the face normal, followed by damped flex.
   // Start strictly after contact so the string test and launch stay exact.
   if (m.impact && t > 0 && t < 0.21 && !m.plan) {
@@ -272,5 +323,5 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
     d.applyAxisAngle(across, -0.103 * envelope * Math.sin(2 * Math.PI * 13 * t))
     wrist.addScaledVector(normal.clone().normalize(), -0.017 * envelope * Math.sin(2 * Math.PI * 8 * t))
   }
-  return rig(b, wrist, d, normal, off, pole, pronation)
+  return rig(b, wrist, d, normal, off, pole, roll, { offPole })
 }

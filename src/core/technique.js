@@ -38,10 +38,10 @@ export function readyMotion(i, a, serving) {
   }
 }
 
-export function planReception(a, i, goal, meet) {
+export function planReception(a, i, goal, meet, backcourt = false) {
   const delta = localPoint(i, goal.clone().sub(a.p))
   const net = Math.abs(meet.x) < 1.6
-  const style = net ? 'net' : meet.y >= 1.88 ? 'overhead' : meet.y < 1.28 ? 'low' : 'flat'
+  const style = backcourt ? 'backhandOverhead' : net ? 'net' : meet.y >= 1.88 ? 'overhead' : meet.y < 1.28 ? 'low' : 'flat'
   const cross = delta.x < -0.85 || Math.abs(delta.z) > 1.35
   a.motion.strike = null
   a.motion.plan = {
@@ -92,7 +92,7 @@ function advanceStroke(g, i, m, dt) {
   // Track the actual cork if the planned interception is out of reach.
   m.point = armed && time <= 0 ? localPoint(i, g.ball.p) : plan.point
   m.age = armed ? -Math.max(0, time) : Math.min(-0.22, -remaining)
-  const high = m.style === 'overhead'
+  const high = m.style === 'overhead' || m.style === 'backhandOverhead'
   const early = high ? 0.92 : 0.48
   const load = smooth(m.age, -early, high ? -0.42 : -0.19)
   m.load = Math.min(load, m.load + dt * 7 * (1 - 0.28 * wear(g.players[i])))
@@ -176,6 +176,12 @@ function stepFeet(m, p, v, dt) {
       x = 0.07
       z = 0.34
     }
+    if (m.style === 'backhandOverhead') {
+      // Cross the racket foot toward the rear corner, then push off it.
+      const pivot = 2.7 * m.load
+      x = lerp(x, -0.055, m.load) + 0.3 * Math.sin(Math.PI * m.load)
+      z = lerp(z, 0.39, m.load) * Math.cos(pivot)
+    }
     const q = shoe(p, j, x, z)
     if (lead) {
       const placement = v.clone().multiplyScalar(lead)
@@ -249,6 +255,7 @@ function stepFeet(m, p, v, dt) {
     return
   }
   if (!m.swing) {
+    if (m.style === 'backhandOverhead' && speed < 0.9 && m.age > -0.21 && m.age < 0.11) return
     const error = m.feet.map((foot, k) => foot.distanceTo(desired(k, 0)))
     if (Math.max(...error) < 0.084 && speed < 0.36) return
     let k = m.next
@@ -266,7 +273,9 @@ function stepFeet(m, p, v, dt) {
     }
     const duration = m.step === 'malay' ? 0.11 : clamp(0.17 - speed * (cross ? 0.011 : 0.016), 0.09, 0.156)
     const end = desired(k, duration * 1.32)
-    const yaw = front && k === 1 ? -0.15 : clamp(m.hip * 0.69 + (k ? -0.31 : 0.31) - v.z * 0.075, -1.34, 1.34)
+    const yaw = m.style === 'backhandOverhead' && m.load > 0.2
+      ? (k ? 1.78 : 1.24) * m.load
+      : front && k === 1 ? -0.15 : clamp(m.hip * 0.69 + (k ? -0.31 : 0.31) - v.z * 0.075, -1.34, 1.34)
     m.swing = {
       k,
       yaw,
@@ -313,6 +322,7 @@ export function updateMotion(g, i, dt) {
   if (g.phase !== 'serve') advanceStroke(g, i, m, dt)
   const t = m.age,
     high = m.style === 'overhead',
+    back = m.style === 'backhandOverhead',
     incoming = g.phase === 'live' && g.receiver === i && m.plan
   const left = g.beat - g.time
   const overhead = high ? m.load : 0
@@ -322,8 +332,14 @@ export function updateMotion(g, i, dt) {
   m.hip = overhead * (-0.86 + 1.28 * smooth(t, -0.3, -0.052)) - 0.92 * m.retreat * (1 - overhead)
   // Damped trunk response to the hip drive. Acceleration of the pelvis
   // stretches the chain, then the rib cage catches and overtakes it.
-  const drive = smooth(t, -0.3, -0.052) * overhead
-  const accel = 37 * 37 * (drive - m.torsion) - 2 * 0.85 * 37 * m.spineSpeed
+  const drive = back ? m.load * smooth(t, -0.31, -0.09) : smooth(t, -0.3, -0.052) * overhead
+  if (back) {
+    m.hip = 2.04 * m.load - 0.91 * drive
+    m.hip *= 1 - smooth(t, 0.04, 0.365)
+  }
+  // A late racket-foot plant weakens the impulse transmitted to the chest.
+  const support = back ? 1 - 0.3 * smooth(m.feet[1].y - ANKLE, 0.01, 0.1) : 1
+  const accel = 37 * 37 * (drive * support - m.torsion) - 2 * 0.85 * 37 * m.spineSpeed
   m.spineSpeed += accel * dt
   m.torsion += m.spineSpeed * dt
   m.exchange = overhead * smooth(t, -0.12, 0.125)
@@ -389,6 +405,7 @@ export function updateMotion(g, i, dt) {
   const compression =
     overhead * (0.04 + 0.1 * smooth(t, -0.46, -0.35)) * (1 - smooth(t, -jumpLead - 0.115, -jumpLead))
   m.dip =
+    (back ? 0.103 * m.load * (1 - smooth(t, -0.31, -0.076)) : 0) +
     0.072 * m.split +
     0.074 * check +
     0.048 * m.stride +

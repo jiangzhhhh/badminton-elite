@@ -23,7 +23,8 @@ export function planSwing(incoming, desired) {
 
 export function netHead(stroke, target, age) {
   const { normal, speed } = stroke
-  const travel = age < 0 ? 0.19 : 0.07
+  // Check the net stroke after impact so the grip cannot chase the outgoing cork.
+  const travel = age < 0 ? 0.19 : 0.028
   return target.clone().addScaledVector(normal, travel * Math.tanh(speed * age / travel))
 }
 

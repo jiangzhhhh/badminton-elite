@@ -217,14 +217,41 @@ export function orbitView(game, aspect, ui) {
   return betweenViews(primary, director(game, aspect, q < 1 ? 1 : 2), Math.abs(q - 1))
 }
 
-// Keep the floor projection fixed during aiming. A lower baseline eye
-// preserves player size while the wider lens includes the high clear arc.
+// Track along the centre line toward the net. Fixed yaw and pitch keep
+// the net level and the vanishing point stationary throughout the dolly.
+const baseline = V(-10.8, 7.65, 0)
 export function matchCamera(aspect) {
   return {
-    eye: V(-10.8, 7.65, 0),
+    eye: baseline.clone(),
     near: 3.8,
     yaw: Math.PI / 2,
     down: 0.634,
     focus: Math.min(0.848, aspect * 0.97),
+    push: 0,
+    velocity: 0,
+    maxPush: lerp(0.045, 0.14, smooth(aspect, 0.48, 0.98)),
   }
+}
+
+export function followMatch(camera, game, dt) {
+  let target = 0
+  if (game.phase === 'live') {
+    const [near, far] = game.players
+    const next = sample(game.flight, game.time + 0.36).p
+    const height = Math.max(game.ball.p.y, next.y)
+    const depth = Math.max(Math.abs(game.ball.p.x), Math.abs(next.x))
+    const spread = far.p.x - near.p.x
+    const rear = Math.max(-near.p.x, game.receiver === 0 ? -game.goal.x : 0)
+    const close = 0.55 * (1 - smooth(spread, 3, 10)) + 0.45 * (1 - smooth(depth, 1, 6))
+    target = close * (1 - smooth(height, 2.6, 4.5)) * (1 - smooth(rear, 4.3, 6.15))
+  }
+  // Exact critically damped spring. Pull back faster to reveal a high
+  // clear, but ease into the forecourt without chasing each shuttle bounce.
+  const omega = target < camera.push ? 9 : 5
+  const error = camera.push - target
+  const drive = camera.velocity + omega * error
+  const decay = Math.exp(-omega * dt)
+  camera.push = clamp(target + (error + drive * dt) * decay)
+  camera.velocity = (camera.velocity - omega * drive * dt) * decay
+  camera.eye.copy(baseline).multiplyScalar(1 - camera.maxPush * camera.push)
 }

@@ -1,3 +1,4 @@
+import { limits, relative } from '../core/joints.js'
 import * as T from 'three'
 import { V, diff, offset, up, forward, right, yawR, clamp } from '../core/math.js'
 import { THIGH, SHIN } from '../core/movement.js'
@@ -416,7 +417,8 @@ export function athlete(scene, rival = false, ghost = false) {
     head.position.copy(offset(body.neck, body.spine, 0.173)).add(V(0.051, 0, 0))
     const to = diff(shuttle, head.position)
     head.rotation.order = 'YXZ'
-    head.rotation.y = clamp(Math.atan2(-to.z, to.x), -1.37, 1.37) * 0.78 + 0.22 * body.twist
+    const gaze = clamp(Math.atan2(-to.z, to.x), -1.37, 1.37)
+    head.rotation.y = relative(gaze * 0.78 + 0.22 * body.twist, body.twist, limits.neck)
     head.rotation.z = clamp(Math.atan2(to.y, Math.hypot(to.x, to.z)), -0.63, 0.84) * 0.84
     for (let i = 0; i < 2; i++) {
       const [hip, knee, ankle] = body.legs[i]
@@ -431,7 +433,10 @@ export function athlete(scene, rival = false, ghost = false) {
       const [shoulder, elbow, wrist] = i === 0 ? body.arm : body.off
       const [upper, lower] = arms[i]
       orient(upper, shoulder, elbow, body.side)
-      orient(lower, elbow, wrist, body.side)
+      // The open hand is part of the left forearm mesh. Its thumb turns
+      // with the elbow plane, even when the wrist points along the shoulders.
+      const hinge = i ? diff(elbow, shoulder).cross(diff(wrist, elbow)).normalize() : body.side
+      orient(lower, elbow, wrist, hinge)
       const shade = feetShadows[i]
       shade.position.set(ankle.x + 0.04, 0.007, ankle.z)
       shade.scale.set(0.63, 0.39, 1)

@@ -41,7 +41,7 @@ export function exertion(athlete, dt) {
 
 export function backhand(style, lateral) {
   // A round-the-head overhead still uses the forehand grip.
-  return style !== 'serve' && style !== 'overhead' && lateral <= -0.14
+  return style === 'backhandOverhead' || (style !== 'serve' && style !== 'overhead' && lateral <= -0.14)
 }
 
 // Recompute from the original request, never a previously weakened swing.
@@ -61,7 +61,8 @@ export function executeSwing(request, athlete, point, sign) {
   // Soft blocks need little power. Larger swings demand a stable base
   // and become progressively more limited by the weaker side.
   const effort = smooth(request.speed, 4, 15)
-  const capacity = power * (1 - 0.18 * tired) * (1 - 0.18 * instability)
+  const transfer = motion.style === 'backhandOverhead' ? 0.75 + 0.25 * smooth(motion.torsion, 0.15, 0.94) : 1
+  const capacity = power * transfer * (1 - 0.18 * tired) * (1 - 0.18 * instability)
   const speed = Math.min(request.speed * (1 - effort * Math.max(0, 1 - capacity)), 34 * capacity)
   // Momentum carries the racket face sideways and a late grip opens it.
   const drift = clamp((sign * athlete.momentum.z + dz) / 3, -1, 1)

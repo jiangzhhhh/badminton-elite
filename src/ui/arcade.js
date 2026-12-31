@@ -1,14 +1,12 @@
-import { shoeSounds } from '../audio/shoes.js'
 import { corkDirection } from '../core/strike.js'
 import { V } from '../core/math.js'
-import { matchCamera } from '../arena/camera.js'
+import { matchCamera, followMatch } from '../arena/camera.js'
 import { Match, names } from '../core/match.js'
 import { pickLanding, placement, targetArea } from '../core/placement.js'
 import { matchPose } from '../arena/matchPose.js'
 import { Paint, ice, lime, white, fire } from './paint.js'
 
 export function arcade(canvas, c, engine, audio) {
-  const footsteps = shoeSounds(audio.emit)
   const p = new Paint(c),
     project = engine.glass.project
   let g = new Match(),
@@ -35,6 +33,7 @@ export function arcade(canvas, c, engine, audio) {
     h = canvas.clientHeight
     if (!w || !h) return
     const css = getComputedStyle(canvas)
+    clear()
     camera = matchCamera(w / h)
     top = parseFloat(css.getPropertyValue('--safe-top')) || 0
     bottom = h - (parseFloat(css.getPropertyValue('--safe-bottom')) || 0)
@@ -44,6 +43,7 @@ export function arcade(canvas, c, engine, audio) {
     canvas.height = Math.round(h * ratio)
     c.setTransform(ratio, 0, 0, ratio, 0, 0)
     engine.resize(w, h, Math.min(ratio, Math.sqrt(1600000 / (w * h))))
+    engine.glass.set(camera)
   }
   new ResizeObserver(resize).observe(canvas)
   resize()
@@ -252,7 +252,6 @@ export function arcade(canvas, c, engine, audio) {
         for (let left = dt; left > 0 && !g.events.length; left -= 1 / 120) {
           const step = Math.min(left, 1 / 120) * g.pace * slow
           g.step(step)
-          footsteps(g, step)
         }
       }
       for (const event of g.events.splice(0)) {
@@ -265,6 +264,7 @@ export function arcade(canvas, c, engine, audio) {
           if (event.id === 'hit') notify(names[event.type], 0.4)
         }
       }
+      if (pointer == null) followMatch(camera, g, dt)
     }
     scene()
   }

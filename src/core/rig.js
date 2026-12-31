@@ -1,3 +1,4 @@
+import { elbowGuide, limitGrip } from './joints.js'
 import { Quaternion, Matrix4 } from 'three'
 import {
   V,
@@ -181,23 +182,30 @@ function elbow(origin, wrist, axis = 1) {
 
 // The thumb follows the shaft. Keep the palm on the forehand bevel even
 // when the forearm lines up with the shaft and the cross product vanishes.
-export function palmAxis({ arm, bat }) {
+export function palmAxis({ arm, bat, gripAxis }) {
+  if (gripAxis) return gripAxis
   const forearm = diff(arm[2], arm[1]).normalize()
   const palm = V().crossVectors(bat.d, forearm)
   return palm.addScaledVector(bat.n, Math.max(0, 0.38 - palm.dot(bat.n))).normalize()
 }
 
-export function rig(body, hand, d, n, other, pole, roll = 0) {
+export function rig(body, hand, d, n, other, pole, roll = 0, constraints) {
+  if (constraints) pole = elbowGuide(body, hand, 1, pole)
   const arm = pole ? limb(body.r, hand, pole) : elbow(body.r, hand)
+  if (constraints) limitGrip(arm, d, n)
   // Pronation turns the entire racket about the solved forearm axis.
   if (roll) {
     const forearm = diff(arm[2], arm[1]).normalize()
     d = d.clone().applyAxisAngle(forearm, roll)
     n = n.clone().applyAxisAngle(forearm, roll)
   }
-  const off = elbow(body.l, other, -1)
+  const offPole = constraints && elbowGuide(body, other, -1, constraints.offPole)
+  const off = offPole ? limb(body.l, other, offPole) : elbow(body.l, other, -1)
   const bat = { ...plane(d, n), p: offset(arm[2], d, SHAFT) }
-  return { ...body, arm, off, bat }
+  // A match grip has a minimum angle, so its palm can follow the forearm
+  // even when the racket turns to strike on the other face.
+  const gripAxis = constraints && newCross(d, diff(arm[2], arm[1]))
+  return { ...body, arm, off, bat, gripAxis }
 }
 
 export function readyPose(f) {

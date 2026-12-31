@@ -31,7 +31,7 @@ export function targetFor(cmd, service, z) {
   return V(depth[cmd.type], 0.022, cmd.side * 2.27)
 }
 // Solve for flight time as well as direction. Lower contacts need a higher arc.
-export function delivery(p, end, type, power) {
+export function delivery(p, end, type, power, margin = 0) {
   const length = p.distanceTo(end)
   let t =
     type === 'clear' || type === 'lift' || type === 'serve'
@@ -46,7 +46,7 @@ export function delivery(p, end, type, power) {
   for (let i = 0; i < 22; i++) {
     const v = aim(p, end, t)
     f = fly(p, v)
-    if (f.over && f.cross.clearance > (type === 'smash' ? 0.035 : 0.12) && v.length() < 86) break
+    if (f.over && f.cross.clearance > margin + (type === 'smash' ? 0.035 : 0.12) && v.length() < 86) break
     if (t > 1.91) break
     t += 0.065
   }
@@ -134,7 +134,10 @@ export class Match {
     const end = targetFor({ ...cmd, type }, service, p.z)
     end.x *= sign(i)
     // Inverse flight is only a request to the motion controller.
-    const desired = delivery(p, end, type, 0.6 + 0.4 * cmd.charge).pts[0].v
+    // Allow extra net clearance on steep attacks from the weaker side.
+    const margin = type === 'smash' && m.plan?.style === 'backhandOverhead'
+      ? 2.05 * clamp(1 - this.players[i].ability.backhandPower) : 0
+    const desired = delivery(p, end, type, 0.6 + 0.4 * cmd.charge, margin).pts[0].v
     const request = planSwing(localPoint(i, v), localPoint(i, desired))
     if (service) m.strike = request
     else {
@@ -195,19 +198,23 @@ export class Match {
     const runner = this.players[this.receiver]
     const delay = i ? 0.095 : this.reaction,
       speed = pursuitSpeed(runner)
+    let backcourt = false
     for (const q of f.pts) {
       if (q.t < this.beat || s * q.p.x < 0.38 || q.p.y < 0.36 || q.p.y > 2.5) continue
-      const dx = q.p.x + s * 0.55 - runner.p.x,
-        dz = q.p.z + s * 0.24 - runner.p.z
+      // Leave space to round the head if there is time to get outside
+      // the shuttle. Otherwise intercept on the racket foot, across the body.
+      const around = Math.hypot(q.p.x + s * 0.55 - runner.p.x, q.p.z + s * 0.24 - runner.p.z)
+      const back = s * q.p.x > 3.3 && s * q.p.z > 1.15 && q.p.y >= 1.88 &&
+        s * (q.p.z - runner.p.z) > 0.65 && q.t - delay - around / speed < 0.48
+      const dx = q.p.x + s * (back ? 0.27 : 0.55) - runner.p.x,
+        dz = q.p.z + s * (back ? -0.77 : 0.24) - runner.p.z
       const gap = Math.max(0, Math.hypot(dx, dz) - Math.max(0, q.t - delay - 0.08) * speed - 0.44)
       const cost = gap * 3 + Math.abs(q.p.y - 2.16) * 0.7 + q.t * 0.4
       if (cost < best) {
         best = cost
         this.meet = q.p
-        this.goal = q.p
-          .clone()
-          .setY(0)
-          .add(V(s * 0.55, 0, s * 0.24))
+        this.goal = runner.p.clone().add(V(dx, 0, dz))
+        backcourt = back
         bestTime = q.t
       }
     }
@@ -217,14 +224,14 @@ export class Match {
       this.beat = f.duration
     } else this.beat = bestTime
     this.last = { type, i, quality, incoming: this.ball.v.clone() }
-    this.contactAt = this.beat - (this.receiver ? 0 : 0.038)
+    this.contactAt = this.beat - (this.receiver || backcourt ? 0 : 0.038)
     // With constant shuttle mass, the velocity change gives a common
     // impulse scale for the racket response and sound, including blocks.
     const deltaV = f.pts[0].v.distanceTo(this.ball.v)
     const impact = clamp((deltaV - 3) / 42, 0.12, 1)
     strikeMotion(a, i, p, type)
     a.motion.impact = impact
-    planReception(runner, this.receiver, this.goal, sample(f, this.contactAt).p)
+    planReception(runner, this.receiver, this.goal, sample(f, this.contactAt).p, backcourt)
     this.events.push({ id: i ? 'opponent' : 'hit', quality, type, impact, exitSpeed: f.pts[0].v.length() })
   }
   canHit() {
