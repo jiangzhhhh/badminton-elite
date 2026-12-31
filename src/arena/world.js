@@ -13,7 +13,7 @@ export function world() {
   })
   const scene = new T.Scene()
   const glass = lens()
-  const panorama = hall(scene)
+  const { panorama, roof } = hall(scene)
   const athleteA = athlete(scene),
     athleteB = athlete(scene, true)
   let ghost
@@ -26,6 +26,7 @@ export function world() {
   function draw(shot) {
     const { camera, left, red, ball } = shot
     glass.set(camera)
+    roof.visible = !camera.hideRoof
     if (shot.ghost && !ghost) ghost = athlete(scene, false, true)
     ghost?.(shot.ghost, ball.p)
     athleteA(left, ball.p)

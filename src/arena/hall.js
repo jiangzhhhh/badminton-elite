@@ -174,7 +174,8 @@ function word(scene, text, p, wide, tall, angle = 0, tint = '#b1d2d9', bold = 80
   mesh.rotation.y = angle
   scene.add(mesh)
 }
-function architecture(scene) {
+function architecture(scene, roof) {
+  const trusses = new Shapes(), lamps = new Shapes()
   const frame = new Shapes(),
     lit = new Shapes()
   const steel = 0x28425b,
@@ -197,7 +198,7 @@ function architecture(scene) {
         .block(0x455467, x - 0.07, 4.76, z - side * 0.202, 0.021, 8.8, 0.031)
         .block(edge, x, 1.2, z, 0.24, 0.24, 0.49)
         .block(steel, x, 6.91, z, 0.252, 0.22, 0.49)
-        .bar(steel, V(x, 5.92, z), V(x, 8.98, z - side * 3.5), 0.168, 0.18)
+      trusses.bar(steel, V(x, 5.92, z), V(x, 8.98, z - side * 3.5), 0.168, 0.18)
       if (j === columns.length - 1) continue
       for (let i = 1; i <= 2; i++) {
         const line = x + ((columns[j + 1] - x) * i) / 3
@@ -224,27 +225,27 @@ function architecture(scene) {
       if (j < 4)
         for (let i = 1; i < 3; i++) frame.block(steel, x, 4.9, z + (3.85 * i) / 3, 0.046, 7.35, 0.033)
     }
-    for (const y of [1.65, 5.63, 7.28]) frame.block(steel, x, y, 0, 0.07, 0.048, 15.4)
-    frame.block(steel, x, 8.78, 0, 0.42, 2.55, 15.4)
+    for (const y of [1.65, 5.63, 7.28, 9.6]) frame.block(steel, x, y, 0, 0.07, 0.048, 15.4)
+    trusses.block(steel, x, 8.78, 0, 0.42, 2.55, 15.4)
     lit.block(0xffdc99, x - side * 0.29, 1.33, 0, 0.02, 0.02, 15.4)
     for (let j = 0; j < 14; j++)
       frame.block(j % 2 ? 0x10334a : 0x183a52, x - side * 0.19, 0.7, j * 1.1 - 7.15, 0.115, 1.18, 1.08)
   }
-  frame.block(deep, 0, 10, 0, 26, 0.26, 16)
+  trusses.block(deep, 0, 10, 0, 26, 0.26, 16)
   for (const x of columns) {
-    frame.block(steel, x, 8.98, 0, 0.22, 0.24, 15.6)
-    frame.block(deep, x, 7.55, 0, 0.148, 0.133, 15.4)
+    trusses.block(steel, x, 8.98, 0, 0.22, 0.24, 15.6)
+    trusses.block(deep, x, 7.55, 0, 0.148, 0.133, 15.4)
     for (let j = 0; j < 12; j++) {
       const y = j % 2 ? 7.55 : 8.98
-      frame.bar(steel, V(x, y, -7.7 + j * 1.28), V(x, 16.53 - y, -7.7 + (j + 1) * 1.28), 0.082)
+      trusses.bar(steel, V(x, y, -7.7 + j * 1.28), V(x, 16.53 - y, -7.7 + (j + 1) * 1.28), 0.082)
     }
     for (let j = 0; j < 3; j++) {
       const z = -4.8 + j * 4.8
-      frame.block(deep, x, 7.35, z, 0.45, 0.145, 2.22)
-      lit.block(0xfff4cc, x, 7.264, z, 0.38, 0.044, 2.07)
+      trusses.block(deep, x, 7.35, z, 0.45, 0.145, 2.22)
+      lamps.block(0xfff4cc, x, 7.264, z, 0.38, 0.044, 2.07)
     }
   }
-  for (const z of [-5.3, -2.6, 0, 2.6, 5.3]) frame.block(steel, 0, 9.43, z, 25, 0.21, 0.152)
+  for (const z of [-5.3, -2.6, 0, 2.6, 5.3]) trusses.block(steel, 0, 9.43, z, 25, 0.21, 0.152)
   // Sideline seating, wooden slats, training totes and bottles.
   for (const x of [-8, -3.65, 3.46, 8.1]) {
     const z = -5.96
@@ -294,8 +295,12 @@ function architecture(scene) {
   frame.block(steel, 0, 0.65, 11.65, 25, 1.3, 0.22)
   for (const x of columns) frame.block(deep, x, 4.2, 11.65, 0.15, 8.4, 0.22)
   for (const y of [1.27, 5.14, 7.93]) frame.block(steel, 0, y, 11.65, 25, 0.073, 0.22)
-  frame.build(shaded(), scene)
-  lit.build(new T.MeshBasicMaterial({ vertexColors: true }), scene)
+  const structure = shaded()
+  const lights = new T.MeshBasicMaterial({ vertexColors: true })
+  frame.build(structure, scene)
+  lit.build(lights, scene)
+  trusses.build(structure, roof)
+  lamps.build(lights, roof)
 }
 export function hall(scene) {
   const panorama = new T.TextureLoader().load(skyURL)
@@ -327,7 +332,9 @@ export function hall(scene) {
   sky.renderOrder = -2
   scene.add(sky)
   court(scene, panorama)
-  architecture(scene)
+  const roof = new T.Group()
+  scene.add(roof)
+  architecture(scene, roof)
   net(scene)
-  return panorama
+  return { panorama, roof }
 }

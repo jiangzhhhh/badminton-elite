@@ -235,6 +235,8 @@ export function matchCamera(aspect, game) {
     eye: baseline.clone(),
     near: 3.8,
     yaw: Math.PI / 2,
+    // The baseline dolly passes behind the first row of suspended lights.
+    hideRoof: true,
     widthLimit: aspect * 1.41,
     push: game?.phase === 'serve' ? serviceFrame : 0,
     velocity: 0,
