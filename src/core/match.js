@@ -1,4 +1,5 @@
-import { V, clamp, mirror } from './math.js'
+import { readyMotion, planReception, strikeMotion, updateMotion } from './technique.js'
+import { V, clamp } from './math.js'
 import { aim, fly, sample, descend } from './flight.js'
 
 export const names = {
@@ -40,7 +41,7 @@ export function delivery(p, end, type, power) {
   return f
 }
 const sign = (i) => (i ? -1 : 1)
-const player = () => ({ p: V(), vel: V(), stride: 0, stroke: null })
+const player = () => ({ p: V(), vel: V(), motion: null })
 export class Match {
   constructor(random = Math.random) {
     this.random = random
@@ -61,7 +62,7 @@ export class Match {
     this.players.forEach((a, i) => {
       a.p.set(-sign(i) * (i === this.server ? 3.45 : 4.06), 0, sign(i) * side * 0.96)
       a.vel.set(0, 0, 0)
-      a.stroke = null
+      a.motion = readyMotion(i, a, i === this.server)
     })
     this.ball = {
       p: this.players[this.server].p.clone().add(V(0.64 * sign(this.server), 1.04, 0.25 * sign(this.server))),
@@ -144,7 +145,8 @@ export class Match {
       this.beat = f.duration
     } else this.beat = bestTime
     this.last = { type, i, quality }
-    a.stroke = { p: i ? mirror(p) : p.clone(), age: 0, type }
+    strikeMotion(a, i, p, type)
+    planReception(runner, this.receiver, this.goal, sample(f, this.beat - (this.receiver ? 0 : 0.038)).p)
     this.events.push({ id: i ? 'opponent' : 'hit', quality, type })
   }
   canHit() {
@@ -181,7 +183,6 @@ export class Match {
     if (this.time < delay) v.set(0, 0, 0)
     a.vel.add(v.sub(a.vel).clampLength(0, dt * 25))
     a.p.addScaledVector(a.vel, dt)
-    a.stride += a.vel.length() * dt * 5
     a.p.x = -sign(i) * clamp(-sign(i) * a.p.x, 0.42, 6.64)
     a.p.z = clamp(a.p.z, -2.94, 2.94)
   }
@@ -206,7 +207,7 @@ export class Match {
   }
   step(dt, stick) {
     this.elapsed += dt
-    for (const a of this.players) if (a.stroke) a.stroke.age += dt
+    if (this.phase === 'point' || this.phase === 'over') for (const i of [0, 1]) updateMotion(this, i, dt)
     if (this.phase === 'point') {
       if (this.elapsed > 1.9) this.reset()
       return
@@ -220,6 +221,7 @@ export class Match {
     this.move(0, dt, stick)
     this.move(1, dt)
     this.ball = sample(this.flight, this.time)
+    for (const i of [0, 1]) updateMotion(this, i, dt)
     if (this.canHit()) {
       if (this.receiver && this.time >= Math.max(this.reaction, this.beat) && this.flight.in) {
         this.ai()
