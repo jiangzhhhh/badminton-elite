@@ -25,7 +25,27 @@ export function arcade(canvas, c, engine, audio) {
   try {
     sound = localStorage.getItem('aeris.sound') !== 'off'
   } catch {}
+  // Start from the primary pointer and follow real input on hybrid devices.
+  let keyboard =
+    !matchMedia('(pointer: coarse)').matches &&
+    !(navigator.maxTouchPoints > 1 && /Mac|iPad|iPhone|Android/.test(navigator.userAgent))
   const keys = new Set()
+  const gameKeys = new Set([
+    'KeyW',
+    'KeyA',
+    'KeyS',
+    'KeyD',
+    'ArrowUp',
+    'ArrowDown',
+    'ArrowLeft',
+    'ArrowRight',
+    'Space',
+    'Escape',
+    'KeyM',
+    'KeyR',
+    'Enter',
+  ])
+  const axis = (plus, minus) => Number(keys.has(plus)) - Number(keys.has(minus))
   const resize = () => {
     w = canvas.clientWidth
     h = canvas.clientHeight
@@ -51,12 +71,19 @@ export function arcade(canvas, c, engine, audio) {
       ? V(-stick.dy, 0, stick.dx)
           .multiplyScalar(1 / (50 * u))
           .clampLength(0, 1)
-      : V(
-          +keys.has('ArrowUp') - keys.has('ArrowDown'),
-          0,
-          +keys.has('ArrowRight') - keys.has('ArrowLeft')
-        ).normalize()
-  const command = () => gesture(attack.dx / u, attack.dy / u, clock - attack.start)
+      : V(axis('KeyW', 'KeyS'), 0, axis('KeyD', 'KeyA')).normalize()
+  const command = () => {
+    const hold = clock - attack.start
+    if (!attack.keyboard) return gesture(attack.dx / u, attack.dy / u, hold)
+    const cmd = gesture(0, 85 * axis('ArrowDown', 'ArrowUp'), hold)
+    cmd.side = axis('ArrowRight', 'ArrowLeft')
+    return cmd
+  }
+  function switchInput(useKeyboard) {
+    if (keyboard === useKeyboard) return
+    clear()
+    keyboard = useKeyboard
+  }
   function notify(s, d = 0.6) {
     notice = s
     until = clock + d
@@ -91,12 +118,13 @@ export function arcade(canvas, c, engine, audio) {
     audio.unlock()
     const x = e.clientX,
       y = e.clientY
+    if (e.pointerType === 'touch' || e.pointerType === 'pen') switchInput(false)
     const hit = p.pick(x, y)
     if (hit) {
       action(hit.id)
       return
     }
-    if (paused || g.phase === 'over' || g.phase === 'point') return
+    if (keyboard || paused || g.phase === 'over' || g.phase === 'point') return
     canvas.setPointerCapture(e.pointerId)
     const d = { id: e.pointerId, x, y, dx: 0, dy: 0, start: clock }
     if (x < w * 0.46 && !stick) stick = d
@@ -117,19 +145,31 @@ export function arcade(canvas, c, engine, audio) {
   })
   canvas.addEventListener('pointercancel', clear)
   window.addEventListener('keydown', (e) => {
+    if (!gameKeys.has(e.code) || e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return
+    e.preventDefault()
     if (e.repeat) return
+    switchInput(true)
     audio.unlock()
-    if (e.code === 'Escape' && g.phase !== 'over') action('pause')
-    if (paused) return
-    keys.add(e.code)
-    if (e.code === 'Space') {
-      if (g.phase === 'over') action('reset')
-      else if (!attack) attack = { x: w - 142 * u, y: bottom - 140 * u, dx: 0, dy: 0, start: clock }
+    if (e.code === 'KeyM') return action('sound')
+    if (g.phase === 'over') {
+      if (e.code === 'Space' || e.code === 'Enter') action('reset')
+      return
     }
+    if (e.code === 'Escape' || (paused && e.code === 'Enter')) return action('pause')
+    if (paused) {
+      if (e.code === 'KeyR') action('reset')
+      return
+    }
+    keys.add(e.code)
+    if (e.code === 'Space' && !attack && g.phase !== 'point') attack = { keyboard: true, start: clock }
   })
   window.addEventListener('keyup', (e) => {
     keys.delete(e.code)
-    if (e.code === 'Space' && attack && !attack.id) strike()
+    if (e.code === 'Space' && attack?.keyboard) strike()
+  })
+  window.addEventListener('blur', () => {
+    clear()
+    if (g.phase === 'live') paused = true
   })
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
@@ -173,7 +213,12 @@ export function arcade(canvas, c, engine, audio) {
     if (live) {
       const f = g.flight
       ring(f.land.p, 0.3, receive ? '#ffda76' : white, '#ffffff25')
-      if (receive && f.over && stick && g.goal.distanceTo(g.players[0].p) > 0.65) {
+      if (
+        receive &&
+        f.over &&
+        (stick || (keyboard && direction().lengthSq())) &&
+        g.goal.distanceTo(g.players[0].p) > 0.65
+      ) {
         const start = project(g.players[0].p),
           end = project(g.goal)
         p.line([start, end], ice, 2 * u, [5 * u, 6 * u])
@@ -238,7 +283,9 @@ export function arcade(canvas, c, engine, audio) {
     const ready = g.phase === 'serve' && !g.server
     const cue = g.swingOpen
     const text = ready
-      ? '右侧轻点发球'
+      ? keyboard
+        ? '空格发球'
+        : '右侧轻点发球'
       : !live
         ? '对手发球'
         : cue
@@ -250,11 +297,38 @@ export function arcade(canvas, c, engine, audio) {
             : g.rally + ' 拍'
     const lit = cue || ready
     const messageY = bottom - 41 * u
-    if (!(ready && g.score[0] + g.score[1] === 0)) {
+    if (keyboard || !(ready && g.score[0] + g.score[1] === 0)) {
       p.box(w / 2 - 80 * u, messageY - 18 * u, 160 * u, 36 * u, 18 * u, lit ? lime : '#081929e8')
-      center(text, w / 2, messageY, 15, lit ? ink : white)
+      const selection = keyboard && attack && (ready || receive) ? command() : null
+      const label = selection
+        ? ready
+          ? selection.type === 'drop'
+            ? '松开发短球'
+            : '松开发高球'
+          : names[selection.type] +
+            (selection.side < 0 ? ' · 左路' : selection.side > 0 ? ' · 右路' : ' · 中路')
+        : text
+      center(label, w / 2, messageY, 15, lit ? ink : white)
     }
-    controls(ready, cue)
+    if (keyboard) keyboardHints(ready)
+    else controls(ready, cue)
+  }
+  function keyboardHints(ready) {
+    const y = bottom - 41 * u
+    function hint(x, key, label, on) {
+      const width = p.width(key, 14, 750) + 24 * u
+      p.box(x, y - 16 * u, width, 32 * u, 8 * u, on ? lime : '#091c2de8', on ? lime : '#ffffff77')
+      center(key, x + width / 2, y, 14, on ? ink : white, 750)
+      p.text(label, x + width + 10 * u, y, 15, white, 650)
+    }
+    hint(26 * u, 'W A S D', '跑位', direction().lengthSq() > 0)
+    hint(190 * u, 'Esc', '暂停', false)
+    if (ready) hint(w - 287 * u, '空格', '轻按发高球 · 长按发短球', !!attack)
+    else {
+      hint(w - 320 * u, '← →', '瞄准', !!axis('ArrowRight', 'ArrowLeft'))
+      hint(w - 200 * u, '↑ ↓', '高远 / 扣杀', !!axis('ArrowUp', 'ArrowDown'))
+      center('空格轻按平抽 · 长按轻吊', w - 177 * u, y - 39 * u, 14)
+    }
   }
   function controls(ready, cue) {
     const x = stick?.x ?? 127 * u,
@@ -321,14 +395,27 @@ export function arcade(canvas, c, engine, audio) {
     p.box(x - 223 * u, y - 155 * u, 446 * u, 310 * u, 28 * u, '#091d2df7', '#ffffff50')
     center(over ? (g.server ? '对手获胜' : '比赛胜利') : '暂停', x, y - 108 * u, 29, lime)
     if (over) center(g.score.join('  :  '), x, y - 29 * u, 50)
-    else {
+    else if (keyboard) {
+      center('W A S D 跑位    ← → 瞄准', x, y - 50 * u, 17)
+      center('轻按空格平抽，长按松开轻吊', x, y - 15 * u, 17)
+      center('按住 ↑ 或 ↓ 再按空格打高远或扣杀', x, y + 20 * u, 16)
+    } else {
       center('左侧预判站位，顺着来球方向推杆加速', x, y - 50 * u, 17)
       center('右侧轻点平抽，长按松手轻吊', x, y - 15 * u, 17)
       center('上滑高远，下滑扣杀，斜滑控制方向', x, y + 20 * u, 17)
     }
-    p.button(over ? 'reset' : 'pause', x, y + 80 * u, 180, over ? '再来一局' : '继续比赛', 'play', 'main', 51)
+    p.button(
+      over ? 'reset' : 'pause',
+      x,
+      y + 80 * u,
+      180,
+      over ? (keyboard ? '空格再来一局' : '再来一局') : keyboard ? 'Esc 继续比赛' : '继续比赛',
+      'play',
+      'main',
+      51
+    )
     if (!over) {
-      center('重新开始', x, y + 128 * u, 14)
+      center(keyboard ? 'R 重新开始' : '重新开始', x, y + 128 * u, 14)
       p.zone('reset', x, y + 128 * u, 125 * u, 37 * u)
     }
   }

@@ -6,6 +6,10 @@
 
 横屏打开就是一场单打，先拿 11 分获胜。看准对手的位置，把球打向空当。
 
+电脑默认使用键盘。WASD 跑位，左右键瞄准。轻按空格发高球或平抽，长按后松开发短球或轻吊。按住上键或下键再按空格打高远球或扣杀。Esc 暂停或继续，暂停时按 R 重新开始，M 切换声音。
+
+触屏操作
+
 - 轻点右侧发高球，长按松开发短球。
 - 左侧拖动调整回位方向。接球时自动追球和刹停，顺着青色虚线推杆可以加速，也可以完全松手。
 - 右侧轻点平抽，长按松手轻吊，上滑高远，下滑扣杀。斜滑控制方向，按住时绿色圆圈显示瞄准位置。低球会自动改用平抽或挑球。
@@ -135,6 +139,7 @@ npm run dev
 python3 -m pip install playwright
 # 如果系统未安装 Chromium，请运行 python3 -m playwright install chromium
 python3 qa/match.py
+python3 qa/keyboard.py
 python3 qa/coach.py
 python3 qa/studio.py
 python3 qa/touch.py --size 1194x834 --suite all
