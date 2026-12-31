@@ -1,6 +1,7 @@
 import { V, clamp, smooth, mix, lerp, yawR } from './math.js'
 import { trunk, rig, SHAFT, UPPER, LOWER, LONG, WIDE } from './rig.js'
 import { THIGH, SHIN, HIPS } from './movement.js'
+import { netHead, netShaft } from './netStrike.js'
 import { localPoint } from './technique.js'
 
 // Swing directions are relative to the hitting shoulder, in the right-handed
@@ -88,8 +89,18 @@ function supportedTrunk(f, lean, bend, turn, raise, hip, side) {
 // the change in reach from one bounded trunk adjustment. The leg IK inside
 // trunk() retains the planted shoes and limits how far the hips can rise.
 const REACH = UPPER + LOWER + SHAFT - 0.005
-function reachCork(f, body, target, angles, weight) {
-  if (!weight || body.r.distanceTo(target) <= REACH) return body
+function reachCork(f, body, target, angles, weight, net) {
+  // With a prescribed face normal the grip must lie on a circle around
+  // the cork. Bring the shoulder within arm's reach of that circle.
+  const limit = net ? REACH - SHAFT : REACH
+  function gap(shoulder) {
+    if (!net) return shoulder.distanceTo(target)
+    const ray = target.clone().sub(shoulder)
+    const axial = ray.dot(net.normal)
+    const radial = ray.addScaledVector(net.normal, -axial).length()
+    return Math.hypot(axial, radial - SHAFT)
+  }
+  if (!weight || gap(body.r) <= limit) return body
   const [lean, bend, turn, raise, hip, side] = angles
   const q = [0, 0, 0, 0, 0, 0, 0]
   const pose = () => supportedTrunk(
@@ -98,15 +109,15 @@ function reachCork(f, body, target, angles, weight) {
     raise + q[5] * 0.05, hip, side + q[6] * 0.24
   )
   for (let k = 0; k < 5; k++) {
-    const distance = body.r.distanceTo(target)
-    if (distance <= REACH + 0.0001) break
+    const distance = gap(body.r)
+    if (distance <= limit + 0.0001) break
     const gradient = q.map((value, j) => {
       q[j] = value + 0.001
-      const gain = distance - pose().r.distanceTo(target)
+      const gain = distance - gap(pose().r)
       q[j] = value
       return gain / 0.001
     })
-    const scale = (distance - REACH) / gradient.reduce((sum, g) => sum + g * g, 0.0002)
+    const scale = (distance - limit) / gradient.reduce((sum, g) => sum + g * g, 0.0002)
     for (let j = 0; j < q.length; j++) q[j] = clamp(q[j] + scale * gradient[j], -1, 1)
     body = pose()
   }
@@ -130,8 +141,15 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   const t = m.age,
     high = m.style === 'overhead'
   const side = high || serving || target.z > pos.z - 0.14 ? 1 : -1
-  const shot = m.plan ? game.buffer?.type : m.shot
+  const shot = m.plan ? (m.plan.command ?? game.buffer)?.type : m.shot
   const stroke = high ? overhead(t, shot, m) : compact(m.style, t, side, shot)
+  const net = m.style === 'net' && m.netStroke
+  if (net) {
+    stroke.extension = smooth(t, -0.155, -0.035)
+    stroke.follow = smooth(t, 0.055, 0.24)
+    stroke.finish = V(0.34, -0.02, 0.17 * side)
+    stroke.finishShaft = V(0.35, 0.83, 0.33 * side)
+  }
   const load = m.load
   const bend = 0.069 + 0.09 * m.reach - 0.043 * load * stroke.extension * (1 - stroke.follow)
   const arch = high ? smooth(t, -0.31, -0.148) * (1 - smooth(t, -0.146, -0.004)) : 0
@@ -173,11 +191,11 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   }
   const contactWeight = load * (1 - smooth(Math.abs(t), 0, 0.085))
   if (contactWeight) {
-    b = reachCork(f, b, target, [b.lean, bend, b.twist, raise, m.hip, sideBend], contactWeight)
+    b = reachCork(f, b, target, [b.lean, bend, b.twist, raise, m.hip, sideBend], contactWeight, net)
   }
   // A bent arm can still put the strings on the cork. Keep the shaft off
   // the shoulder-to-cork line unless a full extension is necessary.
-  const ray = target.clone().sub(b.r)
+  const ray = (net ? netHead(net, target, t) : target.clone()).sub(b.r)
   // Release the world-space target once the shuttle leaves the strings.
   if (high && t > 0) ray.lerp(V(0.5, 0.97, 0.12), smooth(t, 0, 0.105))
   const distance = ray.length()
@@ -190,7 +208,9 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   const shaftCos = (arm) =>
     (distance ** 2 + SHAFT ** 2 - arm ** 2) / (2 * Math.max(distance, 0.001) * SHAFT)
   const cos = clamp(high ? 0.8 : 0.78, Math.min(1, shaftCos(UPPER + LOWER - 0.004)), Math.min(1, shaftCos(0.14)))
-  const direction = axis.multiplyScalar(cos).addScaledVector(tangent, Math.sqrt(1 - cos * cos))
+  const direction = net
+    ? netShaft(net, axis, tangent, shaftCos(UPPER + LOWER - 0.004))
+    : axis.multiplyScalar(cos).addScaledVector(tangent, Math.sqrt(1 - cos * cos))
   const contact = ray.addScaledVector(direction, -SHAFT)
   const { extension, follow } = stroke
   const movingHand = stroke.hand.lerp(contact, extension).lerp(stroke.finish, follow)
@@ -209,6 +229,7 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   if (serving) off.lerp(target, 1 - smooth(t, -0.13, -0.025))
   if (charging && game.receiver === i && game.phase === 'live') wrist.y += 0.06 * (1 - load)
   const normal = V(1, shot === 'smash' ? -0.28 : 0.16, -0.8 * (1 - extension) * load + 0.64 * follow * load)
+  if (net) normal.lerp(net.normal, load * extension * (1 - follow))
   b.footPitch = [...m.pitch]
   b.footYaw = [...m.footYaw]
   const pronation = high ? load * (0.46 * smooth(t, 0, 0.11) - 0.22 * arch) : 0

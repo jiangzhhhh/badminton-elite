@@ -2,6 +2,7 @@ import { localPoint, readyMotion, planReception, strikeMotion, updateMotion } fr
 import { matchPose, onStrings } from './matchPose.js'
 import { ANKLE } from './movement.js'
 import { V, clamp, smooth } from './math.js'
+import { netSwing, rebound } from './netStrike.js'
 import { aim, fly, sample, descend } from './flight.js'
 
 export const names = {
@@ -37,6 +38,9 @@ export function delivery(p, end, type, power) {
       : type === 'drop'
         ? 0.98 + 0.048 * length
         : (type === 'smash' ? 0.29 : 0.42) + length * (0.055 - 0.018 * power)
+  // A high interception at the tape can travel directly down. For low
+  // contacts the clearance loop raises the arc only as much as necessary.
+  if (type === 'drop' && Math.abs(p.x) < 1.6) t = 0.39 + 0.066 * length
   let f
   for (let i = 0; i < 22; i++) {
     const v = aim(p, end, t)
@@ -98,6 +102,7 @@ export class Match {
     else if (this.swingOpen || (cmd.target && this.phase === 'live' && !this.receiver && this.flight.over)) {
       this.buffer = { ...cmd }
       const m = this.players[0].motion
+      this.prepareNet(0, cmd)
       // With enough preparation, intercept a descending clear higher on the
       // same trajectory. Late gestures still get the ordinary contact window.
       if (m.plan?.style === 'overhead' && this.beat - this.time > 0.34 && !m.takeoff) {
@@ -107,6 +112,15 @@ export class Match {
         m.plan.point = sample(this.flight, this.contactAt).p.clone()
       }
     }
+  }
+  prepareNet(i, cmd) {
+    const m = this.players[i].motion
+    if (m.plan?.style !== 'net') return
+    const { p, v } = sample(this.flight, this.contactAt)
+    const end = targetFor(cmd, false, p.z)
+    end.x *= sign(i)
+    const shot = delivery(p, end, cmd.type, 0.6 + 0.4 * cmd.charge)
+    m.netStroke = netSwing(localPoint(i, v), localPoint(i, shot.pts[0].v))
   }
   hit(i, cmd) {
     const a = this.players[i],
@@ -128,18 +142,29 @@ export class Match {
     else if (type === 'smash' && p.y < 1.88) type = 'drive'
     // A late or wide arrival can pass the running-distance check without
     // reaching the strings. Try the solved contact pose before changing flight.
+    let launch
     if (a.motion.plan || (service && i === this.server)) {
       const candidate = { motion: { ...a.motion } }
       strikeMotion(candidate, i, p, type)
       const posed = matchPose(this, i, false, candidate.motion)
       if (!onStrings(posed.bat, candidate.motion.point)) return
+      if (candidate.motion.netStroke) {
+        const prior = matchPose(this, i, false, { ...candidate.motion, age: -0.001 })
+        const velocity = posed.bat.p.clone().sub(prior.bat.p).multiplyScalar(1000)
+        const out = rebound(localPoint(i, this.ball.v), posed.bat.n, velocity)
+        if (!out || out.x <= 0) return
+        launch = localPoint(i, out)
+      }
     }
-    const power = clamp(0.6 * quality + 0.4 * cmd.charge)
-    const end = targetFor(service ? cmd : { ...cmd, type }, service, p.z)
-    const scatter = (1 - quality) * 0.94 + (i ? 0.29 + clamp((this.rally - 5) / 16) * 1.12 : 0.07)
-    if (!service) end.z += (r() - 0.5) * 2 * scatter
-    end.x = s * (end.x + (r() - 0.5) * scatter * 1.6)
-    this.flight = delivery(p, end, service && cmd.type === 'drop' ? 'drop' : type, power)
+    if (launch) this.flight = fly(p, launch)
+    else {
+      const power = clamp(0.6 * quality + 0.4 * cmd.charge)
+      const end = targetFor(service ? cmd : { ...cmd, type }, service, p.z)
+      const scatter = (1 - quality) * 0.94 + (i ? 0.29 + clamp((this.rally - 5) / 16) * 1.12 : 0.07)
+      if (!service) end.z += (r() - 0.5) * 2 * scatter
+      end.x = s * (end.x + (r() - 0.5) * scatter * 1.6)
+      this.flight = delivery(p, end, service && cmd.type === 'drop' ? 'drop' : type, power)
+    }
     this.receiver = 1 - i
     this.time = 0
     this.phase = 'live'
@@ -176,7 +201,7 @@ export class Match {
       this.goal = runner.p.clone()
       this.beat = f.duration
     } else this.beat = bestTime
-    this.last = { type, i, quality }
+    this.last = { type, i, quality, incoming: launch ? this.ball.v.clone() : null }
     this.contactAt = this.beat - (this.receiver ? 0 : 0.038)
     // With constant shuttle mass, the velocity change gives a common
     // impulse scale for the racket response and sound, including blocks.
@@ -253,7 +278,7 @@ export class Match {
     if (z !== a.p.z) a.vel.z = 0
     a.p.set(x, 0, z)
   }
-  ai() {
+  aiCommand() {
     const r = this.random,
       b = this.players[0].p
     const side = (r() < 0.78 ? (b.z > 0 ? -1 : 1) : r() < 0.5 ? -1 : 1) * (0.54 + 0.44 * r())
@@ -270,7 +295,10 @@ export class Match {
               : n < 0.79
                 ? 'drive'
                 : 'smash'
-    this.hit(1, { type, side, charge: r() })
+    return { type, side, charge: r() }
+  }
+  ai() {
+    this.hit(1, this.players[1].motion.plan?.command ?? this.aiCommand())
   }
   step(dt, stick) {
     // Split at scheduled string contact so a fast racket carries through
@@ -306,6 +334,11 @@ export class Match {
     this.move(0, dt, stick)
     this.move(1, dt)
     this.ball = sample(this.flight, this.time)
+    const plan = this.players[1].motion.plan
+    if (this.receiver && plan?.style === 'net' && !plan.command && this.contactAt - this.time < 0.22) {
+      plan.command = this.aiCommand()
+      this.prepareNet(1, plan.command)
+    }
     for (const i of [0, 1]) updateMotion(this, i, dt)
     const rally = this.rally
     if (this.canHit()) {

@@ -1,3 +1,4 @@
+import { corkDirection } from '../core/netStrike.js'
 import { V, clamp } from '../core/math.js'
 import { sample } from '../core/flight.js'
 import { Match, names } from '../core/match.js'
@@ -166,6 +167,7 @@ export function arcade(canvas, c, engine, audio) {
       left: matchPose(g, 0, false),
       red: matchPose(g, 1, false),
       ball: g.ball,
+      corkDirection: corkDirection(g.last?.incoming, g.ball.v, g.time),
       size: 1.85,
     })
     c.drawImage(image, 0, 0, w, h)
