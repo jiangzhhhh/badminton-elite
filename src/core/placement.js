@@ -13,17 +13,35 @@ export function targetArea(service, serverZ) {
   }
 }
 
-export function pickLanding(glass, x, y, area, tolerance) {
+export function pickLanding(glass, x, y, area) {
+  // Keep the existing safety margins for lines and the net.
+  const near = area.near ? area.near + 0.1 : 0.45
+  const far = area.far - 0.1
+  const left = area.left + 0.1, right = area.right - 0.1
   const point = glass.intersect(x, y, V(), 'y')
-  if (!Number.isFinite(point.x + point.z)) return null
-  const edge = V(clamp(point.x, area.near, area.far), 0, clamp(point.z, area.left, area.right))
-  const [px, py] = glass.project(edge)
-  if (Math.hypot(x - px, y - py) > tolerance) return null
-  // Keep line taps just inside; a late reach can still send the shot out.
-  edge.x = clamp(edge.x, area.near ? area.near + 0.1 : 0.45, area.far - 0.1)
-  edge.z = clamp(edge.z, area.left + 0.1, area.right - 0.1)
-  edge.y = CORK
-  return edge
+  if (point.x >= near && point.x <= far && point.z >= left && point.z <= right) {
+    return point.setY(CORK)
+  }
+
+  // Perspective makes the sidelines slant. Find the nearest point in
+  // screen pixels before mapping it back onto the court.
+  const corners = [[near, left], [far, left], [far, right], [near, right]]
+    .map(([depth, side]) => glass.project(V(depth, 0, side)))
+  let best = Infinity, px, py
+  for (let i = 0; i < corners.length; i++) {
+    const [ax, ay] = corners[i]
+    const [bx, by] = corners[(i + 1) % corners.length]
+    const dx = bx - ax, dy = by - ay
+    const t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy))
+    const sx = ax + t * dx, sy = ay + t * dy
+    const distance = (x - sx) ** 2 + (y - sy) ** 2
+    if (distance < best) {
+      best = distance
+      px = sx
+      py = sy
+    }
+  }
+  return glass.intersect(px, py, V(), 'y').setY(CORK)
 }
 
 export function placement(target, contactHeight, service) {

@@ -1,9 +1,10 @@
+import { saveWeight } from './rescue.js'
 import { limits, relative, anklePitch } from './joints.js'
 import { microMotion } from './microMotion.js'
 import { backhand, wear } from './ability.js'
 import { V, clamp, smooth, mix, lerp, yawR } from './math.js'
 import { trunk, rig, SHAFT, UPPER, LOWER, LONG, WIDE } from './rig.js'
-import { THIGH, SHIN, HIPS } from './movement.js'
+import { THIGH, SHIN, HIPS, ANKLE, HIP } from './movement.js'
 import { netHead, contactShaft } from './strike.js'
 import { localPoint } from './technique.js'
 
@@ -149,6 +150,33 @@ function reachCork(f, body, target, angles, weight, swing) {
   return pose()
 }
 
+// A dive releases both feet. Trail the legs behind the hips, then tuck
+// one knee under the body before returning to the normal foot targets.
+function saveTrunk(f, b, save, weight) {
+  const { dir, dive, age } = save
+  const yaw = Math.atan2(-dir.z, dir.x)
+  const hip = lerp(b.pelvisYaw, yaw, weight)
+  const turn = lerp(b.twist, yaw, weight)
+  const lateral = yawR(hip)
+  const air = dive && age > 0.105 && age < 0.29
+  const feet = f.feet.map((foot, k) => {
+    if (!dive) return foot
+    const lift = Math.sin(Math.PI * clamp((age - 0.08) / 0.29))
+    const tuck = smooth(age, 0.45, 0.72)
+    const ankle = f.p.clone().addScaledVector(dir, -0.85 + (k ? 0.78 : 0.23) * tuck)
+      .addScaledVector(lateral, k ? 0.21 : -0.23)
+    ankle.y = ANKLE + lift * (k ? 0.19 : 0.29)
+    return mix(foot, ankle, weight)
+  })
+  const floor = dive ? 0.21 + 0.19 * (1 - smooth(age, 0.18, 0.31)) : 0.52
+  const height = lerp(b.pelvis.y, floor, weight)
+  const lean = b.lean * (1 - weight)
+  const pitch = weight * (dive ? 1.48 : 0.89)
+  return trunk({ ...f, feet, pitch, prone: dive ? weight : 0, air,
+    p: mix(b.pelvis, f.p, weight).setY(0), h: 0, dip: HIP - height },
+    lean, 0, turn, 0.04, hip)
+}
+
 // Test the same elliptical string bed that is drawn by the renderer.
 // A stretched reach can still make contact off centre along the shaft.
 export function onStrings(bat, cork) {
@@ -223,6 +251,8 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   if (contactWeight) {
     b = reachCork(f, b, target, [b.lean, bend, b.twist, raise, m.hip, sideBend], contactWeight, swing)
   }
+  const rescue = saveWeight(m.save)
+  if (rescue) b = saveTrunk(f, b, m.save, rescue)
   // A bent arm can still put the strings on the cork. Keep the shaft off
   // the shoulder-to-cork line unless a full extension is necessary.
   const ray = (net ? netHead(net, target, t) : target.clone()).sub(b.r)
@@ -308,6 +338,24 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
     const arc = direction.clone().applyAxisAngle(across, angle)
     d.lerp(arc, blend).normalize()
     if ((!high && !back) || soft) wrist.lerp(target.clone().addScaledVector(direction, -SHAFT), blend)
+  }
+  if (rescue) {
+    const { dir, dive } = m.save
+    // Brace with the free hand and keep reaching on a miss, even after
+    // the score changes. Leave the contact pose to the string solver.
+    const brace = b.l.clone().addScaledVector(dir, 0.28).addScaledVector(b.side, -0.22)
+    brace.y = dive ? 0.065 : b.l.y - 0.25
+    // Keep the palm down while the chest pushes up, then release it.
+    const plant = dive ? smooth(m.save.age, 0.16, 0.29) * (1 - smooth(m.save.age, 0.56, 0.76)) : 0
+    brace.addScaledVector(dir, -0.28 * plant)
+    off.lerp(brace, Math.max(rescue, plant))
+    if (plant) offPole = (offPole ?? b.side.clone().negate().addScaledVector(b.spine, -0.65)).addScaledVector(b.front, -0.5 * plant)
+    const after = m.plan ? 0 : smooth(t, 0.055, 0.18)
+    const reach = rescue * (!swing || game.phase !== 'live' ? 1 : after)
+    wrist.lerp(b.r.clone().addScaledVector(dir, 0.58).addScaledVector(b.side, 0.07)
+      .setY(Math.max(0.1, b.r.y - 0.18)), reach)
+    d.lerp(dir, reach).normalize()
+    pole.lerp(b.side, rescue)
   }
   b.footYaw = m.footYaw.map((angle, k) => relative(angle, b.pelvisYaw + (k ? -0.33 : 0.33), limits.toe))
   b.footPitch = m.pitch.map((angle, k) => anklePitch(b.legs[k], b.footYaw[k], angle))

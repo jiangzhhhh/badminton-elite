@@ -54,6 +54,7 @@ export function trunk(f, lean = 0, bend = 0, twist = 0, raise = 0, pelvisTurn = 
   const pelvis = f.p.clone().setY(height)
   const legs = hips.map((p, i) => {
     const pole = yawF(pelvisYaw + (i ? -0.33 : 0.33))
+    if (f.prone) pole.lerp(pelvisR.clone().multiplyScalar(i ? 1 : -1), f.prone)
     return limb(p.setY(height), f.feet[i], pole, THIGH, SHIN, 0.32)
   })
   const spine = V(Math.sin(lean), Math.cos(lean))
@@ -62,6 +63,8 @@ export function trunk(f, lean = 0, bend = 0, twist = 0, raise = 0, pelvisTurn = 
     spine.applyAxisAngle(forward, sideBend)
     side.applyAxisAngle(forward, sideBend)
   }
+  // Pitch the chest around its own shoulder line on a lateral dive.
+  if (f.pitch) spine.applyAxisAngle(side, -f.pitch)
   const forwardAxis = newCross(spine, side)
   const neck = offset(pelvis, spine, 0.545)
   const l = offset(neck, side, -SHOULDER).addScaledVector(up, -raise * 0.46)
@@ -81,6 +84,7 @@ export function trunk(f, lean = 0, bend = 0, twist = 0, raise = 0, pelvisTurn = 
     mass,
     twist,
     pelvisYaw,
+    pitch: f.pitch ?? 0,
     lean,
     air: f.air,
     feet: f.feet,

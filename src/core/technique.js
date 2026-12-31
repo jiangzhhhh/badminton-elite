@@ -1,3 +1,4 @@
+import { startSave, tickSave } from './rescue.js'
 import { wear } from './ability.js'
 import { V, mirror, clamp, smooth, lerp } from './math.js'
 import { ANKLE } from './movement.js'
@@ -87,7 +88,7 @@ function advanceStroke(g, i, m, dt) {
   const plan = m.plan
   m.style = plan.style
   const remaining = g.beat - g.time
-  const armed = i || !!g.buffer
+  const armed = i || !!g.buffer || !!m.save
   const time = g.contactAt - g.time
   // Track the actual cork if the planned interception is out of reach.
   m.point = armed && time <= 0 ? localPoint(i, g.ball.p) : plan.point
@@ -354,7 +355,7 @@ export function updateMotion(g, i, dt) {
   m.height = 0
   const smash = (i ? m.plan?.command : g.buffer)?.type === 'smash'
   const jumpLead = (smash ? 0.23 : 0.167) * (1 - 0.23 * wear(a))
-  const eligible = incoming && high && m.point.y > 2.05 && (i || g.buffer)
+  const eligible = incoming && !m.save && high && m.point.y > 2.05 && (i || g.buffer)
   // Limit a rushed take-off to the remaining preparation and avoid jumping
   // across a distant interception. Set the lateral impulse just once.
   if (
@@ -422,5 +423,7 @@ export function updateMotion(g, i, dt) {
   else m.step = v.length() > 0.28 ? 'shuffle' : 'stance'
   if (!m.swing) m.weight *= Math.exp(-22 * dt)
   stepFeet(m, p, v, dt)
+  if (incoming && g.flight.over && m.phase !== 'recover') startSave(a, p, v, g.contactAt - g.time)
+  tickSave(m, dt)
   m.moving = v.length() > 0.35
 }

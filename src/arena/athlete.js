@@ -413,7 +413,7 @@ export function athlete(scene, rival = false, ghost = false) {
     torso.position.copy(body.pelvis)
     torso.quaternion.copy(frame(body.front, body.spine, body.side))
     short.position.copy(body.pelvis)
-    short.rotation.y = body.pelvisYaw
+    short.rotation.set(0, body.pelvisYaw, -0.8 * (body.pitch ?? 0), 'YXZ')
     head.position.copy(offset(body.neck, body.spine, 0.173)).add(V(0.051, 0, 0))
     const to = diff(shuttle, head.position)
     head.rotation.order = 'YXZ'

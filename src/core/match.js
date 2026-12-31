@@ -1,3 +1,4 @@
+import { saveVelocity } from './rescue.js'
 import { placement } from './placement.js'
 import { abilities, executeSwing, exertion, pursuitSpeed, wear } from './ability.js'
 import { localPoint, readyMotion, planReception, strikeMotion, updateMotion } from './technique.js'
@@ -193,7 +194,9 @@ export class Match {
     const speed = pursuitSpeed(runner)
     let backcourt = false
     for (const q of f.pts) {
-      if (q.t < this.beat || s * q.p.x < 0.38 || q.p.y < 0.36 || q.p.y > 2.5) continue
+      if (q.t < this.beat || s * q.p.x < 0.08 || q.p.y < 0.17 || q.p.y > 2.5) continue
+      // Keep a low scoop or tight net interception as a last resort.
+      const emergency = s * q.p.x < 0.38 || q.p.y < 0.36
       // Leave space to round the head if there is time to get outside
       // the shuttle. Otherwise intercept on the racket foot, across the body.
       const around = Math.hypot(q.p.x + s * 0.55 - runner.p.x, q.p.z + s * 0.24 - runner.p.z)
@@ -202,7 +205,7 @@ export class Match {
       const dx = q.p.x + s * (back ? 0.27 : 0.55) - runner.p.x,
         dz = q.p.z + s * (back ? -0.77 : 0.24) - runner.p.z
       const gap = Math.max(0, Math.hypot(dx, dz) - Math.max(0, q.t - reaction - 0.08) * speed - 0.44)
-      const cost = gap * 3 + Math.abs(q.p.y - 2.16) * 0.7 + q.t * 0.4
+      const cost = (emergency ? 1.2 : 0) + gap * 3 + Math.abs(q.p.y - 2.16) * 0.7 + q.t * 0.4
       if (cost < best) {
         best = cost
         this.meet = q.p
@@ -213,7 +216,8 @@ export class Match {
     }
     if (best === Infinity) {
       this.meet = f.land.p
-      this.goal = runner.p.clone()
+      const end = (f.net ?? f.land).p
+      this.goal = V(s * clamp(s * end.x + 0.55, 0.55, 6.64), 0, clamp(end.z, -2.94, 2.94))
       this.beat = f.duration
     } else this.beat = bestTime
     this.last = { type, i, quality, incoming: this.ball.v.clone() }
@@ -235,11 +239,11 @@ export class Match {
       dx = (p.x - a.p.x) * sign(i),
       dz = (p.z - a.p.z) * sign(i)
     return (
-      sign(i) * p.x < -0.15 &&
+      sign(i) * p.x < -0.07 &&
       p.y < 2.68 &&
-      p.y > 0.23 &&
+      p.y > 0.15 &&
       dx > -0.52 &&
-      Math.hypot(dx - 0.33, dz - 0.13) < 1.29
+      (a.motion.save ? Math.hypot(dx, dz) < 2 : Math.hypot(dx - 0.33, dz - 0.13) < 1.29)
     )
   }
   move(i, dt, stick) {
@@ -271,7 +275,9 @@ export class Match {
       if (this.time < delay) v.set(0, 0, 0)
     }
     // A scissor kick can reorient the body, but cannot steer its flight.
-    if (a.motion.takeoff) a.vel.copy(a.motion.takeoff.velocity)
+    const save = a.motion.save
+    if (save && (this.phase !== 'live' || save.age < (save.dive ? 0.68 : 0.23))) saveVelocity(a)
+    else if (a.motion.takeoff) a.vel.copy(a.motion.takeoff.velocity)
     else {
       const m = a.motion
       const impulse = v.sub(a.vel)
@@ -335,7 +341,12 @@ export class Match {
     }
     this.motionTime += dt
     this.elapsed += dt
-    if (this.phase === 'point' || this.phase === 'over') for (const i of [0, 1]) updateMotion(this, i, dt)
+    if (this.phase === 'point' || this.phase === 'over') {
+      for (const i of [0, 1]) {
+        if (this.players[i].motion.save) this.move(i, dt)
+        updateMotion(this, i, dt)
+      }
+    }
     if (this.phase === 'point') {
       // Equal break for both sides, independent of how long a player
       // waits to serve. Only a new match fully restores stamina.

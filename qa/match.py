@@ -68,8 +68,6 @@ with sync_playwright() as pw:
 
         wait('点击对角区发球')
         assert not page.evaluate("['底线','斜侧','边线','俯视'].some(label => drawing.has(label))")
-        tap(800, 600)
-        wait('请点亮起的对角区')
         if touch:
             cdp = page.context.new_cdp_session(page)
             cdp.send('Input.dispatchTouchEvent', dict(type='touchStart', touchPoints=[
@@ -86,7 +84,8 @@ with sync_playwright() as pw:
             _, near, far = page.evaluate('drawing.corner')
             return round(near + (far - near) * depth)
 
-        tap(530, target(0.65))
+        # Tap beyond the back line to serve to the nearest legal point.
+        tap(530, target(1.3))
         wait('发球')
         wait('点击对方半场回球')
         assert page.evaluate("impacts") == [True, True]
@@ -115,7 +114,7 @@ with sync_playwright() as pw:
         else:
             page.mouse.up()
         wait('轻吊')
-        tap(525, target(0.92))
+        tap(525, target(1.25))
         wait('高远')
         wait('已瞄准 · 可改点')
         page.wait_for_function("()=>drawing.has('高远') && !drawing.has('已瞄准 · 可改点')", timeout=90000)

@@ -18,11 +18,11 @@ test('taps project to the same metres at both ends of the far court across viewp
     for (const x of [0.5, 1.95, 3.5, 6.55]) for (const z of [-2.4, 0, 2.4]) {
       const [px, py] = glass.project(V(x, 0, z))
       assert.ok(px > 0 && px < w && py > 0 && py < h)
-      const target = pickLanding(glass, px, py, targetArea(false), 12)
+      const target = pickLanding(glass, px, py, targetArea(false))
       assert.ok(target.distanceTo(V(x, 0.022, z)) < 1e-6)
     }
     const [x, y] = glass.project(V(-4, 0, 0))
-    assert.equal(pickLanding(glass, x, y, targetArea(false), 12), null)
+    assert.ok(pickLanding(glass, x, y, targetArea(false)).distanceTo(V(0.45, 0.022, 0)) < 1e-6)
   }
 })
 
@@ -35,9 +35,12 @@ test('only the diagonal service box is active and both short and long serves hit
     const area = targetArea(true, g.ball.p.z)
     const pick = (z) => {
       const [x,y] = glass.project(V(depth, 0, z))
-      return pickLanding(glass, x, y, area, 10)
+      return pickLanding(glass, x, y, area)
     }
-    assert.equal(pick(g.ball.p.z), null)
+    const centerLine = -Math.sign(g.ball.p.z) * 0.1
+    const snapped = pick(g.ball.p.z)
+    assert.ok(Math.abs(snapped.z - centerLine) < 1e-6)
+    assert.ok(snapped.x > area.near && snapped.x < area.far)
     const goal = pick(-g.ball.p.z)
     g.input(placement(goal, 0, true))
     assert.ok(g.flight.in && g.flight.land.p.distanceTo(goal) < 0.02)
@@ -107,7 +110,7 @@ test('baseline dolly reacts to both players and anticipates the arc without chan
       glass.set(camera)
       for (const v of [V(0.5, 0, 2.4), V(6.5, 0, -2.4)]) {
         const [x, y] = glass.project(v)
-        const aim = pickLanding(glass, x, y, targetArea(false), 0.01)
+        const aim = pickLanding(glass, x, y, targetArea(false))
         assert.ok(aim.distanceTo(v.setY(0.022)) < 1e-6)
       }
     }
@@ -144,7 +147,7 @@ test('service opens close on landscape displays, below the scoreboard and inside
     const [x, y] = glass.project(p)
     followMatch(camera, g, 0.1)
     glass.set(camera)
-    assert.ok(pickLanding(glass, x, y, targetArea(true, g.ball.p.z), 0.01).distanceTo(p.setY(0.022)) < 1e-6)
+    assert.ok(pickLanding(glass, x, y, targetArea(true, g.ball.p.z)).distanceTo(p.setY(0.022)) < 1e-6)
   }
 })
 
@@ -172,5 +175,27 @@ test('a lift out of a tight net exchange stays visible throughout the pullback',
     const [x, y] = glass.project(q.p)
     assert.ok(x > 0 && x < 1366 && y > 0 && y < 1024)
     if (q === g.flight.apex) assert.ok(camera.focus < close * 0.85)
+  }
+})
+
+test('outside taps snap perpendicularly to projected sidelines and stop at corners', () => {
+  for (const [w, h] of [[1194, 834], [2048, 915], [390, 844]]) {
+    const glass = view(w, h)
+    for (const cam of [matchCamera(w / h), matchCamera(w / h, new Match())]) {
+      glass.set(cam)
+      for (const side of [-1, 1]) {
+        const area = targetArea(false)
+        const z = side * (area.right - 0.1)
+        const [ax, ay] = glass.project(V(0.45, 0, z))
+        const [bx, by] = glass.project(V(6.6, 0, z))
+        const [x, y] = glass.project(V(3, 0, z))
+        const edge = pickLanding(glass, x + side * (ay - by), y + side * (bx - ax), area)
+        assert.ok(edge.distanceTo(V(3, 0.022, z)) < 1e-6)
+        const corner = pickLanding(glass, side < 0 ? -50 : w + 50, h + 50, area)
+        assert.ok(corner.distanceTo(V(0.45, 0.022, z)) < 1e-6)
+        const deep = pickLanding(glass, w / 2, -h, area)
+        assert.ok(deep.distanceTo(V(6.6, 0.022, 0)) < 1e-6)
+      }
+    }
   }
 })
