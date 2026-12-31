@@ -255,7 +255,7 @@ export function followMatch(camera, game, dt) {
     const spread = far.p.x - near.p.x
     const rear = Math.max(-near.p.x, game.receiver === 0 ? -game.goal.x : 0)
     const close = 0.55 * (1 - smooth(spread, 3, 10)) + 0.45 * (1 - smooth(depth, 1, 6))
-    // Reserve headroom under the score as the far player retreats.
+    // Reserve headroom as the far player retreats.
     // Anticipate the lift rather than zooming back in at its apex.
     const farDepth = Math.max(far.p.x, game.receiver === 1 ? game.goal?.x ?? 0 : 0)
     const headroom = 1 - 0.58 * smooth(farDepth, 2.1, 5.6)

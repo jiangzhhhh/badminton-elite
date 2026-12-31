@@ -13,7 +13,6 @@ export function arcade(canvas, c, engine, audio) {
     w,
     h,
     u,
-    top,
     bottom,
     pointer,
     chest,
@@ -37,7 +36,6 @@ export function arcade(canvas, c, engine, audio) {
     const css = getComputedStyle(canvas)
     clear()
     camera = matchCamera(w / h, g)
-    top = parseFloat(css.getPropertyValue('--safe-top')) || 0
     bottom = h - (parseFloat(css.getPropertyValue('--safe-bottom')) || 0)
     u = Math.min(w / 850, h / 660, 1.42)
     const ratio = Math.min(devicePixelRatio || 1, 2, Math.sqrt(3600000 / (w * h)))
@@ -166,6 +164,7 @@ export function arcade(canvas, c, engine, audio) {
       left: matchPose(g, 0, false),
       red,
       ball: g.ball,
+      score: g.score,
       corkDirection: corkDirection(g.last?.incoming, g.ball.v, g.time),
       size: 1.85,
     })
@@ -191,25 +190,7 @@ export function arcade(canvas, c, engine, audio) {
       p.circle(x, y, 16 * u, '#07192988', lime, 2 * u)
       p.circle(x, y, 5 * u, lime)
     }
-    const [, by] = project(g.ball.p)
-    p.gradient(0, top + 123 * u, '#03101be6', '#04152500')
     p.gradient(bottom - 145 * u, h, '#03101b00', '#03101bb0')
-    const y = top + 41 * u
-    p.text('AERIS', 25 * u, y, 25, white, 900, 'left', 'italic')
-    p.text(' /  11 分制', 108 * u, y, 13, lime, 750)
-    const scoreX = w / 2
-    if (by < top + 80 * u && live) c.globalAlpha = 0.23
-    p.box(scoreX - 166 * u, y - 24 * u, 332 * u, 48 * u, 24 * u, '#061526ed', '#ffffff42')
-    for (const i of [0, 1]) {
-      const s = i ? 1 : -1,
-        color = i ? fire : ice
-      center(i ? 'RIVAL' : 'BRISON', w / 2 + s * 98 * u, y, 15, color, 850)
-      center(g.score[i], w / 2 + s * 27 * u, y, 26, white, 850)
-      if (g.server === i) p.circle(w / 2 + s * 146 * u, y, 4 * u, lime)
-    }
-    center('·', w / 2, y, 22)
-    c.globalAlpha = 1
-
     if (paused || g.phase === 'over') {
       const over = g.phase === 'over'
       p.box(0, 0, w, h, 0, '#02101fc9')

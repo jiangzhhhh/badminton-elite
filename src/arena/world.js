@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { mirror } from '../core/math.js'
 import { lens } from './camera.js'
+import { scoreboard } from './scoreboard.js'
 import { hall } from './hall.js'
 import { athlete, bird } from './athlete.js'
 
@@ -16,7 +17,7 @@ export function world() {
   const { panorama, roof } = hall(scene)
   const athleteA = athlete(scene),
     athleteB = athlete(scene, true)
-  let ghost
+  let ghost, showScore
   const shuttle = bird(scene)
   function resize(w, h, dpr) {
     renderer.setPixelRatio(dpr)
@@ -26,6 +27,8 @@ export function world() {
   function draw(shot) {
     const { camera, left, red, ball } = shot
     glass.set(camera)
+    if (shot.score && !showScore) showScore = scoreboard(scene)
+    showScore?.(shot.score)
     roof.visible = !camera.hideRoof
     if (shot.ghost && !ghost) ghost = athlete(scene, false, true)
     ghost?.(shot.ghost, ball.p)
