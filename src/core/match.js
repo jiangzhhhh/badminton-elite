@@ -109,7 +109,9 @@ export class Match {
     this.prepare(0, cmd)
   }
   get canPreselect() {
-    return (this.phase === 'live' && this.receiver === 1) ||
+    // A predicted net fault must not disable the marker before scoring.
+    // Keep the aim pending when there is no playable incoming trajectory.
+    return (this.phase === 'live' && (this.receiver === 1 || !this.flight.over)) ||
       (this.phase === 'serve' && this.server === 1)
   }
   input(cmd) {
@@ -252,10 +254,10 @@ export class Match {
     strikeMotion(a, i, p, type)
     a.motion.impact = impact
     planReception(runner, this.receiver, this.goal, sample(f, this.contactAt).p, choice)
-    if (i && this.nextTarget) {
+    if (i && f.over && this.nextTarget) {
       const target = this.nextTarget
       this.nextTarget = null
-      if (f.over) this.input(placement(target, runner.motion.plan.point.y, false))
+      this.input(placement(target, runner.motion.plan.point.y, false))
     }
     this.events.push({ id: i ? 'opponent' : 'hit', quality, type, impact, exitSpeed: f.pts[0].v.length() })
   }

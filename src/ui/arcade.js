@@ -53,14 +53,13 @@ export function arcade(canvas, c, engine, audio) {
     pointer = preview = null
   }
   const serving = () => g.phase === 'serve' && !g.server
-  const receiving = () => g.phase === 'live' && !g.receiver && g.flight.over
   const area = () => targetArea(serving(), g.ball.p.z)
   function aim(e) {
     if (pointer !== e.pointerId) return
     // A short tap stays attached to the moving player until release.
     if (preview?.body && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 10) return
     const height = g.players[0].motion.plan?.point.y
-    const shot = !floorOnly && receiving() && bodyShot(height)
+    const shot = !floorOnly && g.phase === 'live' && !g.receiver && bodyShot(height)
     if (shot && chest && onTorso(e.clientX, e.clientY, chest, u)) {
       if (!preview?.body) press = { x: e.clientX, y: e.clientY }
       preview = shot
@@ -89,7 +88,7 @@ export function arcade(canvas, c, engine, audio) {
     if (e.button !== 0) return
     if (paused) return pause()
     if (g.phase === 'over') return reset()
-    if ((!serving() || g.buffer) && !receiving() && !g.canPreselect) return
+    if (g.phase !== 'live' && !(g.phase === 'serve' && (g.server || !g.buffer))) return
     canvas.setPointerCapture(e.pointerId)
     floorOnly = g.canPreselect
     pointer = e.pointerId
