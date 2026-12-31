@@ -82,6 +82,7 @@ export class Match {
     this.rally = 0
     this.flight = null
     this.buffer = null
+    this.nextTarget = null
     this.last = null
     const side = this.score[this.server] % 2 === 0 ? 1 : -1
     this.players.forEach((a, i) => {
@@ -107,7 +108,17 @@ export class Match {
     this.serveAt = this.elapsed + 0.17
     this.prepare(0, cmd)
   }
+  get canPreselect() {
+    return (this.phase === 'live' && this.receiver === 1) ||
+      (this.phase === 'serve' && this.server === 1)
+  }
   input(cmd) {
+    // Keep only the court position. The incoming height is unknown and
+    // the opponent may still need the serve buffer for their own stroke.
+    if (this.canPreselect && cmd.target) {
+      this.nextTarget = cmd.target.clone()
+      return
+    }
     if (this.phase === 'serve' && !this.server) this.hit(0, cmd)
     else if (this.swingOpen || ((cmd.target || cmd.body) && this.phase === 'live' && !this.receiver && this.flight.over)) {
       this.buffer = { ...cmd }
@@ -138,10 +149,13 @@ export class Match {
     // Allow extra net clearance on steep attacks from the weaker side.
     const margin = type === 'smash' && m.plan?.style === 'backhandOverhead'
       ? 2.05 * clamp(1 - this.players[i].ability.backhandPower) : 0
+    // Leave room for grip and balance errors on committed smashes.
+    // This changes the intended arc only, before the racket collision.
+    const safety = type === 'smash' ? 0.19 * smooth(cmd.charge, 0.5, 0.9) : 0
     const aimed = body && bodyFlight(localPoint(i, p), localPoint(i, opponent.p),
       localPoint(i, opponent.vel), type, margin)
     const desired = aimed ? localPoint(i, aimed.pts[0].v)
-      : delivery(p, end, type, 0.6 + 0.4 * cmd.charge, margin).pts[0].v
+      : delivery(p, end, type, 0.6 + 0.4 * cmd.charge, Math.max(safety, margin)).pts[0].v
     const request = planSwing(localPoint(i, v), localPoint(i, desired))
     request.incoming = localPoint(i, v)
     if (service) m.strike = request
@@ -238,6 +252,11 @@ export class Match {
     strikeMotion(a, i, p, type)
     a.motion.impact = impact
     planReception(runner, this.receiver, this.goal, sample(f, this.contactAt).p, choice)
+    if (i && this.nextTarget) {
+      const target = this.nextTarget
+      this.nextTarget = null
+      if (f.over) this.input(placement(target, runner.motion.plan.point.y, false))
+    }
     this.events.push({ id: i ? 'opponent' : 'hit', quality, type, impact, exitSpeed: f.pts[0].v.length() })
   }
   canHit() {
@@ -428,6 +447,7 @@ export class Match {
     }
     if (this.time >= this.flight.duration) {
       this.server = this.flight.in ? 1 - this.receiver : this.receiver
+      this.nextTarget = this.buffer = null
       this.score[this.server]++
       this.phase = this.score[this.server] === 11 ? 'over' : 'point'
       this.elapsed = 0

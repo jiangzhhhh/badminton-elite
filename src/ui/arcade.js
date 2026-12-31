@@ -1,7 +1,7 @@
 import { corkDirection } from '../core/strike.js'
-import { V, mirror } from '../core/math.js'
+import { V, mirror, smooth } from '../core/math.js'
 import { matchCamera, followMatch } from '../arena/camera.js'
-import { Match, names } from '../core/match.js'
+import { Match } from '../core/match.js'
 import { bodyShot, onTorso, pickLanding, placement, targetArea } from '../core/placement.js'
 import { matchPose } from '../arena/matchPose.js'
 import { Paint, ice, lime, white, fire } from './paint.js'
@@ -18,14 +18,14 @@ export function arcade(canvas, c, engine, audio) {
     pointer,
     chest,
     press,
+    floorOnly,
     preview,
     paused = false,
     sound = true,
     previous = 0,
     clock = 0
-  let notice = '',
-    until = 0,
-    lastImpact = -1,
+  let serviceFade, firstPick
+  let lastImpact = -1,
     camera
   try {
     sound = localStorage.getItem('aeris.sound') !== 'off'
@@ -52,10 +52,6 @@ export function arcade(canvas, c, engine, audio) {
   function clear() {
     pointer = preview = null
   }
-  function notify(s, d = 0.6) {
-    notice = s
-    until = clock + d
-  }
   const serving = () => g.phase === 'serve' && !g.server
   const receiving = () => g.phase === 'live' && !g.receiver && g.flight.over
   const area = () => targetArea(serving(), g.ball.p.z)
@@ -64,14 +60,14 @@ export function arcade(canvas, c, engine, audio) {
     // A short tap stays attached to the moving player until release.
     if (preview?.body && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 10) return
     const height = g.players[0].motion.plan?.point.y
-    const shot = receiving() && bodyShot(height)
+    const shot = !floorOnly && receiving() && bodyShot(height)
     if (shot && chest && onTorso(e.clientX, e.clientY, chest, u)) {
       if (!preview?.body) press = { x: e.clientX, y: e.clientY }
       preview = shot
       return
     }
     const target = pickLanding(engine.glass, e.clientX, e.clientY, area())
-    preview = placement(target, g.players[0].motion.plan?.point.y, serving())
+    preview = g.canPreselect ? { target } : placement(target, height, serving())
   }
   function pause() {
     clear()
@@ -79,9 +75,9 @@ export function arcade(canvas, c, engine, audio) {
   }
   function reset() {
     clear()
+    serviceFade = firstPick = null
     g = new Match()
     paused = false
-    until = 0
   }
   canvas.addEventListener('pointerdown', (e) => {
     e.preventDefault()
@@ -93,8 +89,9 @@ export function arcade(canvas, c, engine, audio) {
     if (e.button !== 0) return
     if (paused) return pause()
     if (g.phase === 'over') return reset()
-    if ((!serving() || g.buffer) && !receiving()) return
+    if ((!serving() || g.buffer) && !receiving() && !g.canPreselect) return
     canvas.setPointerCapture(e.pointerId)
+    floorOnly = g.canPreselect
     pointer = e.pointerId
     aim(e)
   })
@@ -102,8 +99,13 @@ export function arcade(canvas, c, engine, audio) {
   canvas.addEventListener('pointerup', (e) => {
     if (pointer !== e.pointerId) return
     aim(e)
-    if (serving()) g.queueServe(preview)
-    else g.input(preview)
+    if (serving()) {
+      serviceFade = { bounds: area(), start: clock }
+      g.queueServe(preview)
+    } else {
+      firstPick ??= clock
+      g.input(preview)
+    }
     clear()
   })
   for (const event of ['pointercancel', 'lostpointercapture']) {
@@ -141,31 +143,22 @@ export function arcade(canvas, c, engine, audio) {
   })
   const center = (s, x, y, size, color = white, weight = 700) =>
     p.text(s, x, y, size, color, weight, 'center')
-  function ring(v, r, color, fill) {
-    const points = []
-    for (let j = 0; j <= 48; j++) {
-      const a = (j * Math.PI) / 24
-      points.push(project(V(v.x + r * Math.cos(a), 0.025, v.z + r * Math.sin(a))))
-    }
-    p.line(points, color, 2 * u)
-    if (fill) {
-      c.fillStyle = fill
-      c.fill()
-    }
-  }
-  function highlight() {
-    const { near, far, left, right } = area()
+  function highlight({ near, far, left, right }, opacity, service) {
+    if (opacity <= 0) return
+    c.save()
+    c.globalAlpha = opacity
     const corners = [[near,left], [far,left], [far,right], [near,right]]
       .map(([x,z]) => project(V(x, 0, z)))
     p.line([...corners, corners[0]], '#d5ff4ac9', 1.7 * u)
-    c.fillStyle = serving() ? '#d5ff4a30' : '#d5ff4a10'
+    c.fillStyle = service ? '#d5ff4a30' : '#d5ff4a10'
     c.fill()
-    if (serving() && !preview && !g.buffer) {
+    if (service && !preview && !serviceFade) {
       const x = (near + far) / 2, z = (left + right) / 2
       const [cx, cy] = project(V(x, 0, z))
       p.circle(cx, cy, (12 + 4 * Math.sin(clock * 4)) * u, null, lime, 2 * u)
       p.circle(cx, cy, 4 * u, lime)
     }
+    c.restore()
   }
   function scene() {
     const red = matchPose(g, 1, false)
@@ -179,41 +172,25 @@ export function arcade(canvas, c, engine, audio) {
     })
     c.drawImage(image, 0, 0, w, h)
     p.begin(w, h, u)
-    const live = g.phase === 'live',
-      receive = live && !g.receiver
-    if (serving() || receiving()) highlight()
-    if (live) {
-      const f = g.flight
-      ring(f.land.p, 0.3, receive ? '#ffda76' : white, '#ffffff25')
+    const live = g.phase === 'live'
+    // Keep the original diagonal while it fades. The selectable area
+    // changes to the full half as soon as the serve leaves the racket.
+    if (serviceFade) {
+      const opacity = 1 - smooth(clock - serviceFade.start, 0, 0.6)
+      highlight(serviceFade.bounds, opacity, true)
+      if (!opacity) serviceFade = null
+    } else if (serving() && !g.buffer) highlight(area(), 1, true)
+    if (live || g.canPreselect) {
+      const opacity = firstPick == null ? 1 : 1 - smooth(clock - firstPick, 0, 0.85)
+      highlight(area(), opacity, false)
     }
-    ring(g.players[0].p, 0.5, g.canHit() && receive ? lime : ice, '#68faff16')
-    const selected = preview ?? g.buffer
     chest = project(mirror(red.pelvis.clone().lerp(red.neck, 0.66)))
-    const available = receiving() && bodyShot(g.players[0].motion.plan?.point.y)
-    if (available && (!selected || selected.body)) {
-      const [x, y] = chest
-      const r = 17 * u
-      const color = selected ? lime : '#ffffffad'
-      for (const side of [-1, 1]) {
-        const edge = x + side * r
-        p.line([[edge - side * 5 * u, y - r / 2], [edge, y - r / 2],
-          [edge, y + r / 2], [edge - side * 5 * u, y + r / 2]], color, 2 * u)
-      }
-      if (selected) {
-        const label = selected.type === 'smash' ? '追身杀' : '追身抽'
-        const cx = x + (x < w / 2 ? 1 : -1) * 78 * u
-        p.box(cx - 35 * u, y - 13 * u, 70 * u, 26 * u, 13 * u, '#071929ee')
-        center(label, cx, y, 14, lime)
-      }
-    }
-    if (selected?.target) {
-      const [x, y] = project(selected.target)
+    const selected = preview ?? (g.canPreselect ? null : g.buffer)
+    const target = selected?.target ?? g.nextTarget
+    if (selected?.body || target) {
+      const [x, y] = selected?.body ? chest : project(target)
       p.circle(x, y, 16 * u, '#07192988', lime, 2 * u)
       p.circle(x, y, 5 * u, lime)
-      const label = serving() ? (selected.type === 'drop' ? '短发球' : '高发球') : names[selected.type]
-      const ly = Math.max(top + 90 * u, y - (preview ? 60 : 36) * u)
-      p.box(x - 35 * u, ly - 13 * u, 70 * u, 26 * u, 13 * u, '#071929ee')
-      center(label, x, ly, 14, lime)
     }
     const [, by] = project(g.ball.p)
     p.gradient(0, top + 123 * u, '#03101be6', '#04152500')
@@ -254,16 +231,13 @@ export function arcade(canvas, c, engine, audio) {
       return
     }
     let message = ''
-    if (clock < until) message = notice
-    else if (serving()) message = g.buffer ? '发球' : preview ? '松开发球' : '点击对角区发球'
+    if (serving()) message = g.buffer ? '发球' : preview ? '松开发球' : '点击对角区发球'
     else if (!live) message = '对手发球'
-    else if (receiving()) message = preview ? '松手确认' : g.buffer ? '已瞄准 · 可改点' : '点击对方半场回球'
     if (message) {
       const y = bottom - 45 * u
       p.box(w / 2 - 103 * u, y - 20 * u, 206 * u, 40 * u, 20 * u, '#041827dc')
-      center(message, w / 2, y, 16, serving() || receive ? lime : white)
+      center(message, w / 2, y, 16, serving() ? lime : white)
     }
-    if (available && !selected && !paused) center('点对手上身打追身球', w / 2, bottom - 13 * u, 12, '#ffffffcc')
     if (serving() && !g.score[0] && !g.score[1]) {
       const touch = matchMedia('(pointer: coarse)').matches
       center(touch ? '双指轻点暂停' : '右键暂停', w / 2, bottom - 13 * u, 12, '#ffffffbc')
@@ -285,12 +259,10 @@ export function arcade(canvas, c, engine, audio) {
       for (const event of g.events.splice(0)) {
         audio.emit(event.id, event)
         if (event.applause) audio.emit('applause')
-        clear()
-        until = 0
-        if (event.id === 'hit' || event.id === 'opponent') {
-          lastImpact = clock
-          if (event.id === 'hit') notify(names[event.type], 0.4)
-        }
+        // A floor drag may span the opponent's contact.
+        if (event.id !== 'opponent') clear()
+        if (event.id === 'good' || event.id === 'miss') serviceFade = firstPick = null
+        if (event.id === 'hit' || event.id === 'opponent') lastImpact = clock
       }
       if (pointer == null) followMatch(camera, g, dt)
     }

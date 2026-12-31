@@ -7,11 +7,11 @@ export function abilities(overrides = {}) {
     runSpeed: 4.62,
     acceleration: 23,
     forehandPower: 1,
-    backhandPower: 0.83,
-    balance: 1,
-    control: 1.14,
+    backhandPower: 0.86,
+    balance: 1.35,
+    control: 1.36,
     endurance: 1,
-    recovery: 1,
+    recovery: 1.12,
   }
   for (const key of Object.keys(profile)) {
     const value = overrides[key]

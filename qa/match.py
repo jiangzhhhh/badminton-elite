@@ -21,7 +21,7 @@ with sync_playwright() as pw:
           const requestFrame = window.requestAnimationFrame.bind(window)
           let previous = 0, clock = 0
           window.requestAnimationFrame = callback => requestFrame(now => {
-            clock += Math.min(now - previous, 1000 / (drawing.marks ? 60 : 30))
+            clock += Math.min(now - previous, 1000 / 30)
             previous = now
             callback(clock)
           })
@@ -38,14 +38,17 @@ with sync_playwright() as pw:
             return line.call(this,x,y)
           }
           ctx.stroke = function(...args) {
-            // Read the two white torso brackets during an attackable return.
+            // Record forbidden overlays even if they only flash for one frame.
             if (this.canvas.isConnected && this.strokeStyle.startsWith('rgba(255, 255, 255, 0.68')) {
-              drawing.marks = [drawing.marks?.[1], this.corner]
+              drawing.brackets = true
             }
-            if (this.canvas.isConnected && this.strokeStyle.startsWith('rgba(213, 255, 74,'))
-              drawing.corner = this.corner?.concat(this.farY)
+            if (this.canvas.isConnected && this.strokeStyle.startsWith('rgba(213, 255, 74,')) {
+              drawing.corner = this.corner?.concat(this.farY, drawing.id)
+              if (impacts.length) drawing.opacity.push([drawing.id, this.globalAlpha])
+            }
             return stroke.apply(this,args)
           }
+          drawing.opacity = []
           window.impacts = []
           window.shoes = []
           const start = AudioBufferSourceNode.prototype.start
@@ -85,47 +88,51 @@ with sync_playwright() as pw:
         assert page.evaluate("shoes") == []
         # Derive targets from the projected court instead of a fixed zoom.
         def target(depth):
-            _, near, far = page.evaluate('drawing.corner')
+            _, near, far, _ = page.evaluate('drawing.corner')
             return round(near + (far - near) * depth)
 
         # Tap beyond the back line to serve to the nearest legal point.
         tap(530, target(1.3))
         wait('发球')
-        wait('点击对方半场回球')
-        assert page.evaluate("impacts") == [True, True]
-        wait('点对手上身打追身球')
-        a, b = page.evaluate('drawing.marks')
-        tap((a[0] + b[0]) / 2, a[1] + 10)
-        wait('追身杀')
-        # Hold an incoming shot for several rendered frames. The floor
-        # must stay still even as the shuttle and players keep moving.
+        page.wait_for_function('()=>impacts.length===1', timeout=90000)
+        assert page.evaluate('drawing.opacity.at(-1)[1]') == 1
+        tap(525, target(0.85))
+        page.wait_for_function('()=>drawing.rings.some(r=>r[2]>18)')
+        assert page.evaluate('impacts') == [True]
+        # Drag a new target across the opponent's contact.
         short_y = target(0.24)
         if touch:
             cdp.send('Input.dispatchTouchEvent', dict(type='touchStart', touchPoints=[dict(id=1,x=657,y=short_y)]))
         else:
             page.mouse.move(657, short_y)
             page.mouse.down()
-        wait('松手确认')
-        # Leave the highlighted half while holding. For mouse also leave
+        page.wait_for_function('()=>impacts.length===2', timeout=90000)
+        assert page.evaluate('drawing.rings.some(r=>r[2]>18)')
+        assert not page.evaluate('drawing.brackets')
+        last = page.evaluate('drawing.corner')
+        assert page.evaluate('drawing.id') > last[3]
+        opacity = page.evaluate('drawing.opacity.map(pair=>pair[1])')
+        assert any(0.2 < a < 0.8 for a in opacity) and opacity[-1] < 0.05
+        # Leave the opponent’s half while holding. For mouse also leave
         # the canvas, so release depends on native pointer capture.
         if touch:
             cdp.send('Input.dispatchTouchEvent', dict(type='touchMove', touchPoints=[dict(id=1,x=657,y=705)]))
         else:
             page.mouse.move(-30, 705)
-        frame, corner = page.evaluate('[drawing.id,drawing.corner]')
+        frame, corner = page.evaluate('[drawing.id,drawing.rings]')
         assert corner
         page.wait_for_function('n=>drawing.id>=n+3', arg=frame, timeout=60000)
-        assert page.evaluate('drawing.corner') == corner
-        assert page.evaluate("drawing.has('松手确认')")
+        assert page.evaluate('drawing.rings') == corner
+        assert page.evaluate('drawing.corner') == last
         if touch:
             cdp.send('Input.dispatchTouchEvent', dict(type='touchEnd', touchPoints=[]))
         else:
             page.mouse.up()
-        wait('轻吊')
         tap(525, target(1.25))
-        wait('高远')
-        wait('已瞄准 · 可改点')
-        page.wait_for_function("()=>drawing.has('高远') && !drawing.has('已瞄准 · 可改点')", timeout=90000)
+        page.wait_for_function('()=>drawing.rings.some(r=>r[2]>18 && r[0]<597)')
+        page.wait_for_function('()=>impacts.length===3', timeout=90000)
+        assert not page.evaluate('drawing.rings.some(r=>r[2]>18) || drawing.brackets')
+        assert page.evaluate('drawing.corner') == last
         assert not errors, errors
         assert page.evaluate("impacts") == [True, True, True]
         assert page.evaluate("shoes") == []
