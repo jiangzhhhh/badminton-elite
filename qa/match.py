@@ -31,6 +31,7 @@ with sync_playwright() as pw:
             return start.apply(this, args)
           }
         """)
+        page.add_init_script("localStorage.setItem('aeris.view', '俯视')")
         page.goto(url)
         tap = page.touchscreen.tap if touch else page.mouse.click
 
@@ -40,6 +41,7 @@ with sync_playwright() as pw:
             print('touch' if touch else 'mouse', label, flush=True)
 
         wait('点击对角区发球')
+        assert not page.evaluate("['底线','斜侧','边线','俯视'].some(label => drawing.has(label))")
         tap(800, 600)
         wait('请点亮起的对角区')
         if touch:
@@ -53,19 +55,20 @@ with sync_playwright() as pw:
         tap(597, 420)
         wait('点击对角区发球')
         assert page.evaluate("shoes") == []
-        tap(530, 195)
+        tap(530, 295)
         wait('发球')
         wait('点击对方半场回球')
         assert page.evaluate("impacts") == [True, True]
-        tap(657, 305)
+        tap(657, 370)
         wait('轻吊')
-        tap(510, 174)
+        tap(525, 267)
         wait('高远')
         wait('已瞄准 · 可改点')
         page.wait_for_function("()=>drawing.has('高远') && !drawing.has('已瞄准 · 可改点')", timeout=90000)
         assert not errors, errors
         assert page.evaluate("impacts") == [True, True, True]
         steps = page.evaluate("shoes")
-        assert len(steps) >= 2 and all(steps), steps
+        # Only the hard braking step on this rally should squeak.
+        assert 1 <= len(steps) <= 2 and all(steps), steps
         page.close()
     browser.close()

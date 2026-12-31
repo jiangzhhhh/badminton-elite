@@ -4,41 +4,55 @@ import { shoeSample, shoeSounds } from '../src/audio/shoes.js'
 import { Match, gesture } from '../src/core/match.js'
 import { ANKLE } from '../src/core/movement.js'
 
-test('shoes scuff once on a running contact and brake louder than a steady step', () => {
+test('steady running, footfalls, slow turns and gradual braking are silent', () => {
   const game = new Match()
-  const runner = game.players[0]
-  const m = runner.motion
-  const steps = []
-  const update = shoeSounds((id, data) => steps.push({ id, ...data }))
-  const tick = (n) => {
-    for (let i = 0; i < n; i++) update(game, 1 / 120)
-  }
   game.phase = 'live'
-  const foot = m.feet[0]
-  foot.y += 0.08
-  tick(15)
-  foot.y = ANKLE
-  tick(25)
-  runner.vel.x = 3
-  m.takeoff = {}
-  foot.y += 0.08
-  tick(60)
-  assert.equal(steps.length, 0)
-  m.takeoff = null
-  foot.y = ANKLE
-  tick(30)
-  assert.equal(steps.length, 1)
-  assert.equal(steps[0].id, 'shoe')
-  foot.y += 0.08
-  tick(10)
-  runner.vel.x = 0
-  foot.y = ANKLE
-  tick(30)
-  assert.equal(steps.length, 2)
-  assert.ok(steps[1].pressure > steps[0].pressure)
+  const { vel, motion } = game.players[0]
+  const update = shoeSounds(() => assert.fail('unexpected squeak'))
+  for (let j = 0; j < 240; j++) {
+    motion.feet[0].y = ANKLE + (j % 18 < 9 ? 0.08 : 0)
+    vel.x = j < 120 ? 4.6 : Math.max(0, 4.6 - (j - 120) * 0.05)
+    update(game, 1 / 120)
+  }
+  for (const speed of [2.9, -2.9, 0]) {
+    vel.x = speed
+    update(game, 1 / 120)
+  }
 })
 
-test('both runners sound on landing without adding gameplay events', () => {
+test('a fast stop or cut needs a loaded foot and triggers just once per maneuver', () => {
+  const game = new Match()
+  game.phase = 'live'
+  const { vel, motion } = game.players[0]
+  const steps = []
+  const update = shoeSounds((id, data) => steps.push({ id, ...data }))
+  function run(x, z, frames = 1) {
+    vel.set(x, 0, z)
+    for (let j = 0; j < frames; j++) update(game, 1 / 120)
+  }
+  run(4, 0, 30)
+  motion.takeoff = {}
+  run(0, 0)
+  motion.takeoff = null
+  run(0, 0, 30)
+  run(4, 0, 30)
+  for (const foot of motion.feet) foot.y += 0.08
+  run(0, 4)
+  motion.feet[1].y = ANKLE
+  run(0, 4, 30)
+  assert.equal(steps.length, 0)
+  run(0, 0)
+  assert.equal(steps.length, 1)
+  assert.equal(steps[0].id, 'shoe')
+  run(4, 0, 5)
+  run(0, 4, 5)
+  assert.equal(steps.length, 1)
+  run(4, 0, 60)
+  run(0, 4)
+  assert.equal(steps.length, 2)
+})
+
+test('both runners squeak on hard stops without adding gameplay events', () => {
   const game = new Match(() => 0.37)
   const heard = new Set()
   const update = shoeSounds((id, data) => {
@@ -71,7 +85,7 @@ test('shoe samples have a short attack, a silent tail and more energy under load
   }
 })
 
-test('ordinary running steps vary in texture without using match randomness', () => {
+test('skids vary in texture without using match randomness', () => {
   const step = variant => shoeSample(48000, 0.5, variant)
   assert.deepEqual(step(0), step(0))
   assert.notDeepEqual(step(0), step(1))

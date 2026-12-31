@@ -1,7 +1,7 @@
 import { shoeSounds } from '../audio/shoes.js'
 import { corkDirection } from '../core/strike.js'
 import { V } from '../core/math.js'
-import { matchCamera, matchViews } from '../arena/camera.js'
+import { matchCamera } from '../arena/camera.js'
 import { Match, names } from '../core/match.js'
 import { pickLanding, placement, targetArea } from '../core/placement.js'
 import { matchPose } from '../arena/matchPose.js'
@@ -26,12 +26,8 @@ export function arcade(canvas, c, engine, audio) {
   let notice = '',
     until = 0,
     lastImpact = -1,
-    view = matchViews[0],
-    right,
     camera
   try {
-    const saved = localStorage.getItem('aeris.view')
-    if (matchViews.includes(saved)) view = saved
     sound = localStorage.getItem('aeris.sound') !== 'off'
   } catch {}
   const resize = () => {
@@ -39,8 +35,7 @@ export function arcade(canvas, c, engine, audio) {
     h = canvas.clientHeight
     if (!w || !h) return
     const css = getComputedStyle(canvas)
-    camera = matchCamera(view, w / h)
-    right = w - (parseFloat(css.getPropertyValue('--safe-right')) || 0)
+    camera = matchCamera(w / h)
     top = parseFloat(css.getPropertyValue('--safe-top')) || 0
     bottom = h - (parseFloat(css.getPropertyValue('--safe-bottom')) || 0)
     u = Math.min(w / 850, h / 660, 1.42)
@@ -87,14 +82,6 @@ export function arcade(canvas, c, engine, audio) {
     if (e.button !== 0) return
     if (paused) return pause()
     if (g.phase === 'over') return reset()
-    if (p.pick(e.clientX, e.clientY)?.id === 'camera') {
-      view = matchViews[(matchViews.indexOf(view) + 1) % matchViews.length]
-      camera = matchCamera(view, w / h)
-      try {
-        localStorage.setItem('aeris.view', view)
-      } catch {}
-      return
-    }
     if ((!serving() || g.buffer) && !receiving()) return
     canvas.setPointerCapture(e.pointerId)
     pointer = e.pointerId
@@ -225,9 +212,6 @@ export function arcade(canvas, c, engine, audio) {
       center(over ? '轻点再来一局' : '轻点继续比赛', w / 2, h / 2 + 24 * u, 17)
       return
     }
-    const cameraX = right - 73 * u
-    p.button('camera', cameraX, y, 100, view, 'camera', 'plain', 44)
-    if (u < 1) p.zone('camera', cameraX, y, 100 * u, 44)
     if (g.phase === 'point') {
       const title = g.server ? '对手得分' : '你得分'
       p.box(w / 2 - 133 * u, h * 0.39 - 50 * u, 266 * u, 100 * u, 23 * u, '#071929ec')
