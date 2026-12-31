@@ -1,7 +1,10 @@
+import { impactSample } from './impact.js'
+
 // Synthesis only. Audio starts after a user gesture, including on iOS Safari.
 export function sound() {
   let ctx, master, noise
   let enabled = true
+  const impacts = new Map()
   function unlock() {
     if (!enabled || !window.AudioContext) return
     if (!ctx) {
@@ -13,7 +16,7 @@ export function sound() {
       const data = noise.getChannelData(0)
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
     }
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+    if (ctx.state === 'suspended' || ctx.state === 'interrupted') ctx.resume().catch(() => {})
   }
   function tone(hz, end, duration, volume, delay = 0, type = 'sine') {
     const time = ctx.currentTime + delay
@@ -49,12 +52,21 @@ export function sound() {
   function emit(id, data) {
     if (!ctx || !enabled || ctx.state !== 'running') return
     if (id === 'hit' || id === 'opponent') {
-      const hard = id === 'hit' ? data.quality * 0.55 + 0.45 : 0.56
-      hush(5600, 700, 0.083, 0.85 * hard, 0.003)
-      tone(257, 122, 0.1, 0.45 * hard)
-      tone(1193, 972, 0.13, hard * 0.29)
-      tone(2400, 2210, 0.08, 0.147 * hard, 0.001)
-      tone(978, 897, 0.25, 0.068 * hard, 0.049)
+      const strength = data?.impact ?? 0.5
+      const key = Math.round(strength * 8)
+      if (!impacts.has(key)) {
+        const waveform = impactSample(ctx.sampleRate, key / 8)
+        const buffer = ctx.createBuffer(1, waveform.length, ctx.sampleRate)
+        buffer.getChannelData(0).set(waveform)
+        impacts.set(key, buffer)
+      }
+      const src = ctx.createBufferSource()
+      const level = ctx.createGain()
+      src.buffer = impacts.get(key)
+      src.playbackRate.value = 0.96 + 0.06 * (data?.quality ?? 0.8)
+      level.gain.value = (id === 'hit' ? 1 : 0.72) * (0.96 + strength * 0.72)
+      src.connect(level).connect(master)
+      src.start()
     } else if (id === 'applause') {
       hush(980, 1450, 0.42, 0.2, 0.12)
       for (let i = 0; i < 24; i++) {

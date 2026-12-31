@@ -15,6 +15,17 @@ with sync_playwright() as pw:
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.add_init_script(DRAWING.replace('SEED', '123'))
         page.add_init_script('Math.random=()=>0.37')
+        page.add_init_script("""
+          window.impacts = []
+          const start = AudioBufferSourceNode.prototype.start
+          AudioBufferSourceNode.prototype.start = function(...args) {
+            if (this.buffer && Math.abs(this.buffer.duration - 0.32) < 0.001) {
+              const signal = this.buffer.getChannelData(0)
+              impacts.push(signal.some(v => Math.abs(v) > 0.1) && this.context.state === 'running')
+            }
+            return start.apply(this, args)
+          }
+        """)
         page.goto(url)
         tap = page.touchscreen.tap if touch else page.mouse.click
 
@@ -39,6 +50,7 @@ with sync_playwright() as pw:
         tap(530, 195)
         wait('发球')
         wait('点击对方半场回球')
+        assert page.evaluate("impacts") == [True, True]
         tap(657, 305)
         wait('轻吊')
         tap(510, 174)
@@ -46,5 +58,6 @@ with sync_playwright() as pw:
         wait('已瞄准 · 可改点')
         page.wait_for_function("()=>drawing.has('高远') && !drawing.has('已瞄准 · 可改点')", timeout=90000)
         assert not errors, errors
+        assert page.evaluate("impacts") == [True, True, True]
         page.close()
     browser.close()

@@ -108,6 +108,7 @@ export function arcade(canvas, c, engine, audio) {
     if (e.code === 'KeyM') {
       sound = !sound
       audio.set(sound)
+      if (sound) audio.unlock()
       try {
         localStorage.setItem('aeris.sound', sound ? 'on' : 'off')
       } catch {}

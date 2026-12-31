@@ -212,5 +212,13 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   b.footPitch = [...m.pitch]
   b.footYaw = [...m.footYaw]
   const pronation = high ? load * (0.46 * smooth(t, 0, 0.11) - 0.22 * arch) : 0
+  // A short recoil against the face normal, followed by damped flex.
+  // Start strictly after contact so the string test and launch stay exact.
+  if (m.impact && t > 0 && t < 0.21 && !m.plan) {
+    const envelope = m.impact * Math.exp(-17 * t) * (1 - smooth(t, 0.15, 0.21))
+    const across = V().crossVectors(d, normal).normalize()
+    d.applyAxisAngle(across, -0.103 * envelope * Math.sin(2 * Math.PI * 13 * t))
+    wrist.addScaledVector(normal.clone().normalize(), -0.017 * envelope * Math.sin(2 * Math.PI * 8 * t))
+  }
   return rig(b, wrist, d, normal, off, pole, pronation)
 }

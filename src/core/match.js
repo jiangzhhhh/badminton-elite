@@ -178,9 +178,14 @@ export class Match {
     } else this.beat = bestTime
     this.last = { type, i, quality }
     this.contactAt = this.beat - (this.receiver ? 0 : 0.038)
+    // With constant shuttle mass, the velocity change gives a common
+    // impulse scale for the racket response and sound, including blocks.
+    const deltaV = f.pts[0].v.distanceTo(this.ball.v)
+    const impact = clamp((deltaV - 3) / 42, 0.12, 1)
     strikeMotion(a, i, p, type)
+    a.motion.impact = impact
     planReception(runner, this.receiver, this.goal, sample(f, this.contactAt).p)
-    this.events.push({ id: i ? 'opponent' : 'hit', quality, type })
+    this.events.push({ id: i ? 'opponent' : 'hit', quality, type, impact })
   }
   canHit() {
     if (this.phase !== 'live' || !this.flight.over) return false
