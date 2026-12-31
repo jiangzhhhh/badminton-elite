@@ -21,12 +21,18 @@ test('preselected attack covers near and far taps and jumps into a high ball', (
     assert.equal(g.buffer.attack, true)
     const target = g.buffer.target
     assert.equal(target.z, lane)
-    assert.ok(target.x > 3 && target.x < 5)
+    assert.equal(target.x, depth)
     for (let n = 0; n < 300 && !g.receiver; n++) g.step(1 / 120)
     assert.equal(g.rally, 2)
     assert.equal(g.last.type, 'smash')
     assert.ok(g.players[0].motion.height > 0.15)
-    assert.ok(g.flight.in && g.flight.land.p.distanceTo(target) < 0.05)
+    assert.ok(g.flight.in && g.flight.cross.clearance > 0.15)
+    assert.equal(target.x, depth)
+    assert.ok(Math.abs(g.flight.land.p.z - lane) < 0.06)
+    if (depth < 1) {
+      assert.ok(g.flight.land.p.x > depth && g.flight.land.p.x < 5)
+      assert.ok(g.flight.pts[0].v.y < 0)
+    } else assert.ok(g.flight.land.p.distanceTo(target) < 0.12)
     assert.equal(g.buffer, null)
   }
 })
@@ -57,4 +63,18 @@ test('low balls keep the original tap and high body attacks stay on the torso', 
   }
   const body = attackPlacement({ body: true }, 2.2)
   assert.ok(body.body && body.attack && body.type === 'smash')
+})
+
+test('a weakened smash clears the tape without moving the tapped marker', () => {
+  const g = receive()
+  g.players[0].ability.forehandPower = 0.68
+  g.hit(1, high)
+  const target = V(0.45, 0.022, 0)
+  g.input(attackPlacement({ target }, g.meet.y))
+  const marker = g.buffer.target
+  for (let n = 0; n < 300 && !g.receiver; n++) g.step(1 / 120)
+  assert.equal(g.last.type, 'smash')
+  assert.deepEqual(marker, target)
+  assert.ok(g.flight.in && g.flight.cross.clearance > 0.05)
+  assert.ok(g.flight.pts[0].v.y < 0 && g.flight.land.p.x > 2)
 })

@@ -2,7 +2,7 @@ import { corkDirection } from '../core/strike.js'
 import { V, mirror, smooth } from '../core/math.js'
 import { matchCamera, followMatch } from '../arena/camera.js'
 import { Match } from '../core/match.js'
-import { attackPlacement, attackTarget, bodyShot, onTorso, pickLanding, placement, targetArea } from '../core/placement.js'
+import { attackPlacement, bodyShot, onTorso, pickLanding, placement, targetArea } from '../core/placement.js'
 import { matchPose } from '../arena/matchPose.js'
 import { Paint, ice, lime, white, fire } from './paint.js'
 
@@ -23,7 +23,7 @@ export function arcade(canvas, c, engine, audio) {
     sound = true,
     previous = 0,
     clock = 0
-  let serviceFade, firstPick, down, lastTap
+  let serviceFade, firstPick, down, lastTap, focusAt = 0
   let lastImpact = -1,
     camera
   try {
@@ -98,7 +98,10 @@ export function arcade(canvas, c, engine, audio) {
       const command = g.canPreselect
         ? { target: first.selection.target, attack: true }
         : attackPlacement(first.selection, g.players[0].motion.plan.point.y)
-      if (command) g.input(command)
+      if (command) {
+        focusAt = clock
+        g.input(command)
+      }
       return
     }
     down = { x: e.clientX, y: e.clientY, time: e.timeStamp }
@@ -205,15 +208,23 @@ export function arcade(canvas, c, engine, audio) {
     chest = project(mirror(red.pelvis.clone().lerp(red.neck, 0.66)))
     const selected = preview ?? (g.canPreselect ? null : g.buffer)
     const attack = selected ? selected.attack : g.nextAttack
-    const target = selected?.target ?? (attack && g.nextTarget ? attackTarget(g.nextTarget) : g.nextTarget)
+    const target = selected?.target ?? g.nextTarget
     if (selected?.body || target) {
       const [x, y] = selected?.body ? chest : project(target)
-      const color = attack ? fire : lime
-      p.circle(x, y, 16 * u, '#07192988', color, 2 * u)
       if (attack) {
-        p.circle(x, y, 21 * u, null, fire, 1.5 * u)
-        center('杀', x, y, 15, white)
-      } else p.circle(x, y, 5 * u, lime)
+        const r = (26 - 13 * smooth(clock - focusAt, 0, 0.21)) * u
+        const arm = 8 * u
+        for (const dx of [-1, 1]) for (const dy of [-1, 1]) {
+          const cx = x + dx * r, cy = y + dy * r
+          const corner = [[cx - dx * arm, cy], [cx, cy], [cx, cy - dy * arm]]
+          p.line(corner, '#07192999', 4 * u)
+          p.line(corner, fire, 2.5 * u)
+        }
+        p.circle(x, y, 3.5 * u, fire, '#07192999', u)
+      } else {
+        p.circle(x, y, 16 * u, '#07192988', lime, 2 * u)
+        p.circle(x, y, 5 * u, lime)
+      }
     }
     p.gradient(bottom - 145 * u, h, '#03101b00', '#03101bb0')
     if (paused || g.phase === 'over') {

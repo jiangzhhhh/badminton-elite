@@ -39,6 +39,14 @@ with sync_playwright() as pw:
             return line.call(this,x,y)
           }
           ctx.stroke = function(...args) {
+            if (this.canvas.isConnected && this.strokeStyle === '#ffa472') {
+              const frame = drawing.focus[drawing.id] ??= []
+              frame.push(this.corner[1])
+              if (frame.length === 4 && !drawing.focusDepth) {
+                const [, near, far] = drawing.corner
+                drawing.focusDepth = (near - (frame[0] + frame[1]) / 2) / (near - far)
+              }
+            }
             // Record forbidden overlays even if they only flash for one frame.
             if (this.canvas.isConnected && this.strokeStyle.startsWith('rgba(255, 255, 255, 0.68')) {
               drawing.brackets = true
@@ -49,6 +57,7 @@ with sync_playwright() as pw:
             }
             return stroke.apply(this,args)
           }
+          drawing.focus = {}
           drawing.opacity = []
           window.impacts = []
           window.shoes = []
@@ -108,9 +117,12 @@ with sync_playwright() as pw:
                     touchPoints=[]))
         else:
             page.mouse.dblclick(525, deep)
-        wait("杀")
-        assert page.evaluate("drawing.words.find(w=>w[0]==='杀')[2]") > deep
-        page.wait_for_function('()=>drawing.rings.some(r=>r[2]>18)')
+        page.wait_for_function('()=>Object.keys(drawing.focus).length >= 8')
+        frames = page.evaluate('Object.values(drawing.focus)')
+        assert not page.evaluate("drawing.has('杀')")
+        # The camera follows play between taps. Compare court-relative depth.
+        assert page.evaluate('drawing.focusDepth') > 0.7
+        assert max(frames[0]) - min(frames[0]) > max(frames[-1]) - min(frames[-1]) + 12
         assert page.evaluate('impacts') == [True]
         # Drag a new target across the opponent's contact.
         short_y = target(0.24)

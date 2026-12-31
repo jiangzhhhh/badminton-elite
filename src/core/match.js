@@ -9,7 +9,7 @@ import { matchPose, onStrings } from './matchPose.js'
 import { ANKLE } from './movement.js'
 import { V, clamp, smooth } from './math.js'
 import { planSwing, rebound } from './strike.js'
-import { aim, sliceAim, fly, sample, descend } from './flight.js'
+import { aim, sliceAim, fly, sample, descend, COURT } from './flight.js'
 
 export const names = {
   clear: '高远',
@@ -57,6 +57,38 @@ export function delivery(p, end, type, power, margin = 0) {
   }
   return f
 }
+// Only the stroke planner adjusts depth. Test the fast trajectory first,
+// then search for the shortest safe smash in the same lane. Limit the
+// requested launch speed on long diagonals so a deep shot stays reachable.
+function smashAim(p, target, margin) {
+  const end = target.clone()
+  const trial = depth => {
+    end.x = depth
+    let time = 0.29 + p.distanceTo(end) * 0.0374
+    let v = aim(p, end, time)
+    if (v.length() > 47) {
+      time *= v.length() / 47
+      v = aim(p, end, time)
+    }
+    const f = fly(p, v)
+    return f.over && f.cross.clearance >= margin ? v : null
+  }
+  let lo = target.x, hi = COURT.end - 0.1
+  const direct = trial(lo)
+  if (direct) return direct
+  let best = trial(hi)
+  if (!best) return delivery(p, end, 'smash', 0.976, margin).pts[0].v
+  for (let n = 0; n < 8; n++) {
+    const mid = (lo + hi) / 2
+    const v = trial(mid)
+    if (v) {
+      best = v
+      hi = mid
+    } else lo = mid
+  }
+  return best
+}
+
 function returnType(type, height) {
   if (height < 1.12 && type !== 'drop') return 'lift'
   if (height < 1.88 && type === 'smash') return 'drive'
@@ -162,7 +194,8 @@ export class Match {
     const aimed = body && bodyFlight(localPoint(i, p), localPoint(i, opponent.p),
       localPoint(i, opponent.vel), type, margin)
     const sliced = cut && type === 'drop' && !body ? sliceAim(p, end) : null
-    const desired = sliced ? sliced.velocity : aimed ? localPoint(i, aimed.pts[0].v)
+    const desired = cmd.attack && !body && type === 'smash' ? smashAim(p, end, Math.max(0.23, margin))
+      : sliced ? sliced.velocity : aimed ? localPoint(i, aimed.pts[0].v)
       : delivery(p, end, type, 0.6 + 0.4 * cmd.charge, Math.max(safety, margin)).pts[0].v
     const request = planSwing(localPoint(i, v), localPoint(i, desired))
     if (sliced) request.slice = sliced.slice
@@ -214,7 +247,17 @@ export class Match {
     const swing = a.motion.strike
     if (type === 'lift' && candidate.motion.style === 'low') swing.contactAxis = posed.bat.d.clone()
     if (!service) a.fatigue = clamp(a.fatigue + 0.065 * (swing.speed / 30) ** 2 / a.ability.endurance)
-    this.startFlight(i, type, quality * (swing.stability ?? 1), fly(p, localPoint(i, out), swing.slice))
+    const launch = localPoint(i, out)
+    let flight = fly(p, launch, swing.slice)
+    // Arcade assist only for explicit attacks. Clamp the launch slope if
+    // the actual collision lost clearance. Never steer the ball in flight.
+    if (cmd.attack && type === 'smash') {
+      for (let n = 0; n < 4 && flight.net; n++) {
+        launch.y += (0.08 - flight.cross.clearance) * launch.x / -p.x
+        flight = fly(p, launch)
+      }
+    }
+    this.startFlight(i, type, quality * (swing.stability ?? 1), flight)
   }
   startFlight(i, type, quality, flight) {
     const s = sign(i), a = this.players[i], p = this.ball.p
