@@ -440,7 +440,7 @@ export function athlete(scene, rival = false, ghost = false) {
     short.position.copy(body.pelvis)
     short.rotation.set(0, body.pelvisYaw, -0.8 * (body.pitch ?? 0), 'YXZ')
     head.position.copy(offset(body.neck, body.spine, 0.173)).add(V(0.051, 0, 0))
-    const to = diff(shuttle, head.position)
+    const to = diff(body.gaze ?? shuttle, head.position)
     head.rotation.order = 'YXZ'
     const gaze = clamp(Math.atan2(-to.z, to.x), -1.37, 1.37)
     head.rotation.y = relative(gaze * 0.78 + 0.22 * body.twist, body.twist, limits.neck)

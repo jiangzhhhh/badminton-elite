@@ -58,7 +58,12 @@ export function limitGrip(arm, d, normal) {
     fore.copy(arm[2]).sub(arm[1]).normalize()
   }
   const angle = fore.angleTo(d)
-  const correction = clamp(angle, limits.gripMin, limits.gripMax) - angle
+  // Ease into the stop over a fraction of a degree. A hard clamp
+  // changes the velocity discontinuously while the cork is on the bed.
+  const band = 0.006
+  const easeLimit = gap => gap >= band ? 0 : gap <= -band ? -gap :
+    (band - gap) ** 2 / (4 * band)
+  const correction = easeLimit(angle - limits.gripMin) - easeLimit(limits.gripMax - angle)
   if (!correction) return
   const axis = V().crossVectors(fore, d)
   if (axis.lengthSq() < 1e-10) axis.crossVectors(fore, normal)

@@ -12,6 +12,10 @@ export function abilities(overrides = {}) {
     control: 1.36,
     endurance: 1,
     recovery: 1.12,
+    // Style multipliers tune movement without changing the court target.
+    followIn: 1,
+    compactness: 1,
+    cadence: 1,
   }
   for (const key of Object.keys(profile)) {
     const value = overrides[key]

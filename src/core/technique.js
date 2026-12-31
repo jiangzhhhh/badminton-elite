@@ -1,3 +1,4 @@
+import { rhythm, updateRhythm } from './rhythm.js'
 import { balanceState, balanceStep, settle } from './balance.js'
 import { chooseStroke } from './shotChoice.js'
 import { startSave, tickSave } from './rescue.js'
@@ -18,6 +19,7 @@ export function readyMotion(i, a, serving) {
     step: 'stance',
     style: serving ? 'serve' : 'flat',
     balance: balanceState(),
+    rhythm: rhythm(),
     feet: [shoe(p, -1), shoe(p, 1)],
     next: 1,
     swing: null,
@@ -87,9 +89,12 @@ function advanceStroke(g, i, m, dt) {
   const striking = m.phase === 'contact' || m.phase === 'follow' || m.phase === 'recover'
   if (striking) {
     m.age += dt
-    if (m.age < 0.24 || (!incoming && m.age < 0.48)) {
+    const compact = m.rhythm.rush
+    const end = 0.48 - 0.115 * compact
+    const release = m.style === 'net' ? 0.27 : 0.24 - 0.065 * compact
+    if (m.age < release || (!incoming && m.age < end)) {
       m.phase = m.age < 0.033 ? 'contact' : m.age < 0.205 ? 'follow' : 'recover'
-      m.load = 1 - smooth(m.age, 0.19, 0.48)
+      m.load = 1 - smooth(m.age, 0.19 - 0.048 * compact, end)
       return
     }
   }
@@ -115,7 +120,7 @@ function advanceStroke(g, i, m, dt) {
   const high = m.style === 'overhead' || m.style === 'backhandOverhead'
   const early = high ? 0.92 : 0.48
   const load = smooth(m.age, -early, high ? -0.42 : -0.19)
-  m.load = Math.min(load, m.load + dt * 7 * (1 - 0.28 * wear(g.players[i])))
+  m.load = Math.min(load, m.load + dt * (7 + 3 * m.rhythm.rush) * (1 - 0.28 * wear(g.players[i])))
   if (!armed && remaining < -0.12) {
     m.load = 1 - smooth(-remaining, 0.12, 0.32)
     m.phase = 'miss'
@@ -170,6 +175,12 @@ function stepFeet(m, p, v, dt) {
         foot.y += 0.096 * smooth(u, 0.65, 1)
       }
       m.pitch[k] = -0.84 * tuck + (k ? 0.2 : -0.14) * smooth(u, 0.62, 1)
+      // Scissor around the airborne hip. Retract the free heel and open
+      // the racket knee toward the first recovery stride on a jump smash.
+      const kick = smooth(jump.duration, 0.28, 0.45) * Math.sin(Math.PI * u) ** 2
+      foot.x += (k ? 0.13 : -0.071) * kick
+      foot.y += (k ? 0.061 : 0.094) * kick
+      m.pitch[k] -= 0.19 * kick
       foot.z += j * tuck * 0.09
       m.footYaw[k] = lerp(jump.yaw[k], k ? -0.12 : 0.66, exchange)
     }
@@ -346,8 +357,9 @@ function stepFeet(m, p, v, dt) {
     if (m.step === 'pushBack' && m.feet[1].x - p.x > 0.32) k = 1
     // Long running strides cover ground. Save the quick short step
     // for the check before the lunge and for the final adjustment.
-    const duration = m.step === 'malay' ? 0.115 : approach || cross ? 0.148
-      : returning ? 0.162 : clamp(0.17 - speed * 0.015, 0.105, 0.156)
+    const tempo = m.rhythm.cadence + 0.10 * m.rhythm.advance + 0.13 * m.rhythm.cut + 0.09 * m.rhythm.pace
+    const duration = (m.step === 'malay' ? 0.115 : approach || cross ? 0.148
+      : returning ? 0.162 : clamp(0.17 - speed * 0.015, 0.105, 0.156)) / tempo
     const end = desired(k, duration * 1.32)
     const yaw = !returning && m.style === 'backhandOverhead' && m.load > 0.2
       ? (k ? 1.78 : 1.24) * m.load
@@ -394,10 +406,17 @@ function stepFeet(m, p, v, dt) {
     const arc = (1 - smooth(gap, 0.135, 0.36)) * smooth(u, 0, 0.16) * (1 - landing)
     foot.addScaledVector(s.normal, arc * clamp(0.207 - clearance.dot(s.normal), 0, 0.27))
   }
-  foot.y += Math.sin(Math.PI * u) ** 1.5 * s.lift
+  // Draw the heel up early on acceleration and reach with the toe on
+  // braking. Both offsets vanish before the shoe becomes a support.
+  const cycle = Math.sin(Math.PI * u)
+  const sprint = run * (approach || returning || cross ? 1 : 0.4)
+  const drive = sprint * (1 - m.rhythm.cut)
+  foot.y += cycle ** 1.5 * (s.lift + drive * (0.055 + 0.059 * Math.cos(Math.PI * u)))
+  foot.addScaledVector(m.drive, -0.083 * cycle ** 2 * drive)
   m.footYaw[s.k] = lerp(s.fromYaw, s.yaw, smooth(u))
   m.stride = Math.sin(Math.PI * u) * run
-  m.pitch[s.k] = -0.48 * m.stride * (1 - smooth(u, 0.37, 0.88))
+  m.pitch[s.k] = -(0.48 + 0.29 * drive) * m.stride * (1 - smooth(u, 0.37, 0.88))
+    + 0.21 * m.rhythm.cut * cycle * smooth(u, 0.4, 0.8)
   m.weight = lerp(m.weight, (s.k ? -0.065 : 0.065) * Math.sin(Math.PI * u), clamp(dt * 25))
   if (u >= 1) {
     m.next = 1 - s.k
@@ -410,6 +429,7 @@ export function updateMotion(g, i, dt) {
     m = a.motion,
     p = localPoint(i, a.p),
     v = g.phase === 'live' || g.phase === 'serve' ? localPoint(i, a.vel) : V()
+  updateRhythm(g, i, dt, p, v)
   if (g.phase !== 'serve') advanceStroke(g, i, m, dt)
   const t = m.age,
     high = m.style === 'overhead',
@@ -444,7 +464,7 @@ export function updateMotion(g, i, dt) {
   m.hop = 0
   m.height = 0
   const smash = (i ? m.plan?.command : g.buffer)?.type === 'smash'
-  const jumpLead = (smash ? 0.23 : 0.167) * (1 - 0.23 * wear(a))
+  const jumpLead = (smash ? 0.23 : 0.167) * (1 - 0.23 * wear(a)) * (1 - 0.26 * m.rhythm.rush)
   const eligible = incoming && !m.save && high && m.point.y > 2.05 && (i || g.buffer)
   // Limit a rushed take-off to the remaining preparation and avoid jumping
   // across a distant interception. Set the lateral impulse just once.
@@ -514,7 +534,7 @@ export function updateMotion(g, i, dt) {
   const free = !m.save && !m.takeoff && m.landing > 0.1
   const travel = free ? smooth(speed, 0.4, 3.5) : 0
   m.drive.lerp(v.clone().normalize().multiplyScalar(travel), 1 - Math.exp(-16 * dt))
-  const pressure = incoming ? m.plan.pressure : 0
+  const pressure = incoming ? m.rhythm.rush : 0
   m.pressure = lerp(m.pressure ?? 0, pressure, 1 - Math.exp(-15 * dt))
   const freeTurn = smooth(Math.abs(t), 0.105, 0.34) * (1 - m.load)
   if (m.style === 'net' && m.backhand) m.hip += 0.58 * m.load * smooth(t, -0.36, -0.085)
@@ -540,6 +560,8 @@ export function updateMotion(g, i, dt) {
   balanceStep(m, p, v, dt)
   m.dip += 0.092 * m.prepareSplit + m.balance.knee.value + 0.035 * m.brake - 0.048 * m.push
     + 0.036 * travel * (1 - m.stride)
+  const open = smooth(Math.abs(t), 0.09, 0.23)
+  m.dip += open * (0.063 * m.rhythm.cut + 0.071 * m.rhythm.pace + 0.042 * m.rhythm.advance)
   if (m.takeoff) m.step = 'scissor'
   else if (m.hop) m.step = 'split'
   else if (m.landing < 0.11) m.step = 'land'

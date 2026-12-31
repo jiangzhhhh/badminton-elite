@@ -19,9 +19,12 @@ function overhead(t, shot, m) {
   const angle = lerp(-1.49 + 0.46 * rush, 0.98, drive)
   const elbow = V(Math.sin(angle), Math.cos(angle), 0.36 + 0.46 * Math.sin(drive * Math.PI)).normalize()
   const lag = clamp(m.spineSpeed / 6)
+  const coil = smooth(t, -0.58, -0.265) * (1 - smooth(t, -0.235, -0.085)) * (1 - rush)
   const fold = smooth(t, -0.184, -0.089) * (1 - 0.35 * rush)
   const fore = V(-0.1 - 0.52 * fold, 0.96 - 0.76 * fold, 0.27 + 0.13 * lag).normalize()
   const hand = elbow.clone().multiplyScalar(UPPER).addScaledVector(fore, LOWER)
+  hand.x -= 0.108 * coil
+  hand.y += 0.043 * coil
   const extension = smooth(t, -0.119, 0)
   return {
     hand,
@@ -29,7 +32,8 @@ function overhead(t, shot, m) {
     extension,
     turn: -1.23 + 1.39 * m.torsion + 0.63 * smooth(t, 0.002, 0.153)
       - 0.37 * smooth(t, 0.166, 0.39) + rush * 0.28 * (1 - extension),
-    free: mix(V(0.48, 0.46, -0.12), V(0.18, -0.24, 0.22), smooth(t, -0.236, -0.035)),
+    free: mix(V(0.46 - 0.21 * coil, 0.425 + 0.19 * coil, -0.12),
+      V(0.20, -0.27, 0.16), smooth(t, -0.228, -0.035)),
     finish: drop ? V(0.48, -0.13, -0.24) : V(0.18, -0.405, -0.40),
     follow: smooth(t, 0, shot === 'smash' ? 0.208 : 0.242),
     lag,
@@ -218,6 +222,17 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   const shot = m.plan ? (m.plan.command ?? game.buffer)?.type : m.shot
   const stroke = back ? rearBackhand(t, m) : high ? overhead(t, shot, m)
     : frontBack ? frontBackhand(t, shot === 'lift') : compact(m.style, t, side, shot)
+  const r = m.rhythm
+  const rush = r.rush
+  // A compact block starts in front of the ribs. Keep full reach at
+  // impact and let the legs continue the incoming stride underneath it.
+  if (!high && !back && !frontBack && !serving) {
+    const block = rush * (1 - stroke.extension)
+    stroke.hand.lerp(V(0.37, -0.10, 0.095 * side), block * 0.78)
+    stroke.shaft.lerp(V(0.65, 0.71, 0.23 * side), block * 0.74).normalize()
+    stroke.turn *= 1 - 0.48 * block
+    stroke.finish.lerp(V(0.38, -0.055, 0.04), 0.71 * rush)
+  }
   const swing = m.strike
   const net = m.style === 'net' && swing
   if (net && !frontBack) {
@@ -240,14 +255,18 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   const drive = m.loadAxis.clone().multiplyScalar(moving)
   const balance = m.balance
   const readyLoad = Math.max(m.prepareSplit, m.split, balance.guard.value * (1 - load))
-  const reset = high ? smooth(t, 0.15, 0.32) : 0
+  const reset = high ? smooth(t, 0.15, 0.32 - 0.048 * rush) : 0
+  const recover = smooth(r.sinceHit, 0.125, 0.295) * (1 - smooth(r.sinceHit, 0.36, 0.64))
+  const loose = smooth(Math.abs(t), 0.09, 0.27) * (1 - load)
+  const chase = loose * smooth(m.drive.x, 0.12, 0.86)
+  const brace = loose * Math.max(r.pace, r.cut, readyLoad)
   const land = smooth(m.landing, 0, 0.067) * (1 - smooth(m.landing, 0.07, 0.265))
     * (m.touchdown ?? 0)
   const bend = 0.069 + 0.09 * m.reach - 0.043 * load * stroke.extension * (1 - stroke.follow)
   const arch = high ? smooth(t, -0.31, -0.148) * (1 - smooth(t, -0.146, -0.004)) : 0
   const overheadLean = -0.117 - 0.25 * arch + 0.55 * smooth(t, -0.135, 0.117)
   // The shoulders trail a braking hip and come forward as the leg drives.
-  const lean = 0.17 * land + 0.24 * moving * Math.max(0, m.drive.x) + 0.10 * drive.x
+  const lean = 0.12 * chase + 0.104 * brace + 0.13 * r.advance * recover + 0.17 * land + 0.24 * moving * Math.max(0, m.drive.x) + 0.10 * drive.x
     + 0.12 * readyLoad + 0.12 * netReach - 0.22 * m.push + 0.14 * sag + 0.037 * idle.lean
     + lerp(0.18 + 0.084 * (m.retreat ?? 0), back ? -0.08 : high ? overheadLean : 0.25 + 0.24 * m.reach, load)
   const carry = m.exit ? (1 - smooth(m.exit.time, 0, m.exit.duration)) * smooth(-t, 0.075, 0.165) : 0
@@ -394,6 +413,12 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
     offPole.lerp(b.side.clone().negate().addScaledVector(b.spine, -0.65)
       .addScaledVector(b.front, -0.85 * Math.max(0, -off.clone().normalize().dot(b.spine))), 1 - load)
   }
+  if (!frontBack && !back) {
+    // Counterbalance on landing; fold the free arm back in as the
+    // first stride carries the racket shoulder forward.
+    off.lerp(V(0.04, -0.19, -0.49), recover * r.advance * 0.83)
+    off.lerp(V(-0.12 + 0.46 * gait, -0.19, -0.43), 0.58 * chase)
+  }
   off.add(b.l)
   // Carry the racket in front on the way to the net instead of pumping
   // both arms like a sprinter. Recover the head first after the stroke.
@@ -406,6 +431,14 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   wrist.x += 0.072 * intercept
   wrist.z -= 0.12 * intercept
   d.lerp(V(0.52, 0.84, -0.07), intercept * 0.65).normalize()
+  // Let the elbow fold while running. The wrist stays clear of the
+  // chest and leads the racket back up before the next split step.
+  const guardWeight = Math.max(chase, brace, r.advance * recover) * smooth(Math.abs(t), 0.09, 0.21)
+  if (guardWeight && !serving && !rescue) {
+    const guide = b.r.clone().add(V(0.34 - 0.09 * gait, -0.14 + 0.16 * brace, -0.04 - 0.12 * brace))
+    wrist.lerp(guide, 0.88 * guardWeight)
+    d.lerp(V(0.57, 0.81 - 0.38 * r.pace, -0.18 - 0.56 * r.pace), 0.9 * guardWeight).normalize()
+  }
   if (serving) off.lerp(target, 1 - smooth(t, -0.13, -0.025))
   if (charging && game.receiver === i && game.phase === 'live') wrist.y += 0.06 * (1 - load)
   const normal = V(1, shot === 'smash' ? -0.28 : 0.16, -0.8 * (1 - extension) * load + 0.64 * follow * load)
@@ -467,6 +500,7 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
     wrist.addScaledVector(normal.clone().normalize(), -0.017 * envelope * Math.sin(2 * Math.PI * 8 * t))
   }
   const pose = rig(b, wrist, d, normal, off, pole, roll, { offPole })
+  pose.gaze = r.gaze?.clone()
   pose.roll = roll
   // Elastic bow between the grip and throat. Both endpoints remain on
   // the solved racket axis, so the string bed and collision agree.

@@ -1,3 +1,4 @@
+import { setBase } from './rhythm.js'
 import { chooseStroke } from './shotChoice.js'
 import { bodyFlight } from './bodyShot.js'
 import { saveVelocity } from './rescue.js'
@@ -253,6 +254,7 @@ export class Match {
     const impact = clamp((deltaV - 3) / 42, 0.12, 1)
     strikeMotion(a, i, p, type)
     a.motion.impact = impact
+    setBase(a.motion.rhythm, type, f, this.meet, a.ability.followIn)
     // Preserve the outgoing guard before the new plan replaces its point
     // and swing. Only sample on an interrupted recovery, never per draw.
     const old = runner.motion
@@ -300,7 +302,8 @@ export class Match {
       // Shade the straight reply. The recovery base follows our own
       // outgoing line, never the rival's next command.
       const line = this.phase === 'live' && !chasing ? (this.meet?.z ?? 0) : 0
-      const base = V(-sign(i) * 3.6, 0, clamp(line * 0.16, -0.35, 0.35))
+      const r = a.motion.rhythm
+      const base = V(-sign(i) * r.returnDepth, 0, this.last ? r.line : clamp(line * 0.16, -0.35, 0.35))
       v = (chasing ? this.goal.clone() : base).sub(a.p)
       const distance = v.length()
       const aligned = manual ? clamp(stick.dot(v) / Math.max(distance, 0.01)) : 0
@@ -310,7 +313,7 @@ export class Match {
       const pushSpeed = a.motion.style === 'net' ? smooth(distance, 0.6, 1.7) *
         (1 - smooth(this.time, 0.29, 0.54)) : 0
       const speed = chasing ? sprint + aligned * 1.23
-        : Math.min((2.85 + 0.92 * pushSpeed) * (1 - 0.24 * wear(a)), sprint)
+        : Math.min((2.85 + 0.92 * pushSpeed + 0.92 * r.advance) * (1 - 0.24 * wear(a)), sprint)
       if (manual) {
         // Spend spare travel time on steering. Fade the detour before the
         // plant so even a reversed stick won't pull a timed shot off course.
@@ -320,9 +323,14 @@ export class Match {
       }
       const limit = Math.min(speed, Math.sqrt(2 * a.ability.acceleration * v.length()))
       v.multiplyScalar(8).clampLength(0, limit)
-      const recovery = a.motion.style === 'net' ? 0.11 : 0.23
+      const recovery = a.motion.style === 'net' ? 0.11 : 0.23 - 0.118 * r.attack
       const delay = chasing ? (manual ? 0 : reaction) : recovery
-      if (this.time < delay) v.set(0, 0, 0)
+      if (this.time < delay) {
+        // Carry the previous recovery step through the visual reaction
+        // window. No steering toward a direction not yet perceived.
+        if (chasing) v.copy(a.vel).multiplyScalar(Math.exp(-6 * dt))
+        else v.set(0, 0, 0)
+      }
     }
     // A scissor kick can reorient the body, but cannot steer its flight.
     const save = a.motion.save
