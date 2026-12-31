@@ -105,6 +105,13 @@ function advanceStroke(g, i, m, dt) {
     return
   }
   const plan = m.plan
+  if (plan.miss) {
+    m.phase = 'miss'
+    m.age = g.time - plan.miss.time
+    m.point = plan.miss.point
+    m.load = 1 - smooth(m.age, 0.095, 0.31)
+    return
+  }
   if (m.exit) {
     m.exit.time += dt
     if (m.exit.time >= m.exit.duration) m.exit = null

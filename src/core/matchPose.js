@@ -1,9 +1,9 @@
 import { saveWeight } from './rescue.js'
-import { limits, relative, anklePitch } from './joints.js'
+import { elbowGuide, limitGrip, limits, relative, anklePitch } from './joints.js'
 import { microMotion } from './microMotion.js'
 import { backhand, wear } from './ability.js'
 import { V, clamp, smooth, mix, lerp, yawR } from './math.js'
-import { trunk, rig, SHAFT, UPPER, LOWER, LONG, WIDE } from './rig.js'
+import { limb, trunk, rig, SHAFT, UPPER, LOWER, LONG, WIDE } from './rig.js'
 import { THIGH, SHIN, HIPS, ANKLE, HIP } from './movement.js'
 import { netHead, contactShaft } from './strike.js'
 import { localPoint } from './technique.js'
@@ -137,7 +137,7 @@ function supportedTrunk(f, lean, bend, turn, raise, hip, side) {
 // the change in reach from one bounded trunk adjustment. The leg IK inside
 // trunk() retains the planted shoes and limits how far the hips can rise.
 const REACH = UPPER + LOWER + SHAFT - 0.005
-function reachCork(f, body, target, angles, weight, swing) {
+function reachCork(f, body, target, angles, weight, swing, forehand) {
   // With a prescribed face normal the grip must lie on a circle around
   // the cork. Bring the shoulder within arm's reach of that circle.
   const limit = swing ? REACH - SHAFT : REACH
@@ -146,7 +146,11 @@ function reachCork(f, body, target, angles, weight, swing) {
     const ray = target.clone().sub(shoulder)
     const axial = ray.dot(swing.normal)
     const radial = ray.addScaledVector(swing.normal, -axial).length()
-    return Math.hypot(axial, radial - SHAFT)
+    const reach = Math.hypot(axial, radial - SHAFT)
+    // Leave room across the face for a forehand grip instead of
+    // collapsing the wrist directly under the racket head.
+    if (forehand) return Math.max(reach, limit + 0.45 - radial)
+    return reach
   }
   if (!weight || gap(body.r) <= limit) return body
   const [lean, bend, turn, raise, hip, side] = angles
@@ -171,6 +175,42 @@ function reachCork(f, body, target, angles, weight, swing) {
   }
   for (let j = 0; j < q.length; j++) q[j] *= weight
   return pose()
+}
+
+// The grip can rotate around the face normal without changing where
+// the strings meet the cork. Check the constrained elbow and wrist too:
+// the nearest grip can force the wrist past its stop on a jammed drop.
+function fitForehandGrip(body, ray, direction, normal, pole, t) {
+  const radial = ray.clone().addScaledVector(normal, -ray.dot(normal))
+  const radius = radial.length()
+  if (radius < 1e-6) return
+  const angleFor = length => Math.acos(clamp(
+    (ray.lengthSq() + SHAFT ** 2 - length ** 2) / (2 * SHAFT * radius), -1, 1))
+  const max = angleFor(UPPER + LOWER - 0.006)
+  if (!max) return
+  const min = angleFor(0.17)
+  const gap = axis => {
+    const shaft = axis.clone()
+    const wrist = body.r.clone().add(ray).addScaledVector(shaft, -SHAFT)
+    const arm = limb(body.r, wrist, elbowGuide(body, wrist, 1, pole))
+    limitGrip(arm, shaft, normal.clone())
+    return arm[2].clone().addScaledVector(shaft, SHAFT).sub(body.r).distanceTo(ray)
+  }
+  let error = gap(direction)
+  if (error < 0.0001 && Math.abs(direction.dot(normal)) < 1e-5) return
+  radial.normalize()
+  let best
+  for (const angle of [-0.25, 0.25, -0.5, 0.5, -0.85, 0.85, -1.2, 1.2]) {
+    const turn = Math.sign(angle) * clamp(Math.abs(angle), min, max)
+    const alternative = radial.clone().applyAxisAngle(normal, turn)
+    const distance = gap(alternative)
+    if (distance < error || distance < 0.0001) {
+      best = alternative
+      error = distance
+    }
+    if (error < 0.0001) break
+  }
+  if (best) direction.lerp(best, 1 - smooth(Math.abs(t), 0.05, 0.16)).normalize()
 }
 
 // A dive releases both feet. Trail the legs behind the hips, then tuck
@@ -234,6 +274,7 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
     stroke.finish.lerp(V(0.38, -0.055, 0.04), 0.71 * rush)
   }
   const swing = m.strike
+  const softForehand = !!swing && !back && !high && side > 0 && shot === 'drop'
   const net = m.style === 'net' && swing
   if (net && !frontBack) {
     stroke.extension = smooth(t, -0.155, -0.035)
@@ -314,7 +355,7 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   }
   const contactWeight = load * (1 - smooth(Math.abs(t), 0, 0.085))
   if (contactWeight) {
-    b = reachCork(f, b, target, [b.lean, bend, b.twist, raise, m.hip, sideBend], contactWeight, swing)
+    b = reachCork(f, b, target, [b.lean, bend, b.twist, raise, m.hip, sideBend], contactWeight, swing, softForehand)
   }
   // Glide the shoulder girdle over the rib cage. The racket shoulder
   // retracts during preparation, then reaches forward, while the other
@@ -345,6 +386,9 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   const direction = swing
     ? contactShaft(swing, axis, tangent, shaftCos(UPPER + LOWER - 0.004), shaftCos(0.14))
     : axis.multiplyScalar(cos).addScaledVector(tangent, Math.sqrt(1 - cos * cos))
+  if (softForehand && Math.abs(t) < 0.16) {
+    fitForehandGrip(b, ray, direction, swing.normal, stroke.pole, t)
+  }
   if (back && swing && Math.abs(direction.dot(swing.normal)) < 1e-5) {
     // Rotate the grip around the string normal, preserving the planned
     // face while extending the forearm without locking the elbow.

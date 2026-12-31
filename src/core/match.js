@@ -131,6 +131,7 @@ export class Match {
   prepare(i, cmd) {
     const m = this.players[i].motion
     const service = this.phase === 'serve'
+    if (!service && m.plan?.miss) return
     // With enough preparation, intercept a descending clear higher on the
     // same trajectory. Late gestures still get the ordinary contact window.
     if (!service && m.plan?.style === 'overhead' && this.beat - this.time > 0.34 && !m.takeoff) {
@@ -169,7 +170,7 @@ export class Match {
   }
   updateSwing(i) {
     const a = this.players[i], m = a.motion
-    if (!m.plan?.request) return
+    if (!m.plan?.request || m.plan.miss) return
     const point = this.time >= this.contactAt ? localPoint(i, this.ball.p) : m.plan.point
     m.strike = executeSwing(m.plan.request, a, point, sign(i))
   }
@@ -186,18 +187,25 @@ export class Match {
             0.22 * Math.abs(this.time - this.beat)
         )
     const type = service ? 'serve' : returnType(cmd.type, p.y)
-    if (!service && !a.motion.plan) return
+    if (!service && (!a.motion.plan || a.motion.plan.miss)) return
     if (!a.motion.strike) this.prepare(i, cmd)
     const candidate = { motion: { ...a.motion } }
     strikeMotion(candidate, i, p, type)
     const posed = matchPose(this, i, false, candidate.motion)
-    if (!onStrings(posed.bat, candidate.motion.point)) return
+    // A committed forehand drop gets one swing. Do not keep pinning age
+    // to zero and retargeting the strings to the falling cork after a miss.
+    const miss = () => {
+      if (!service && type === 'drop' && !candidate.motion.backhand && !a.motion.save) {
+        a.motion.plan.miss = { time: this.time, point: candidate.motion.point }
+      }
+    }
+    if (!onStrings(posed.bat, candidate.motion.point)) return miss()
     // Sample the incoming swing only, excluding the post-impact vibration.
     const dt = 0.00001
     const prior = matchPose(this, i, false, { ...candidate.motion, age: -dt })
     const velocity = posed.bat.p.clone().sub(prior.bat.p).multiplyScalar(1 / dt)
     const out = rebound(localPoint(i, this.ball.v), posed.bat.n, velocity)
-    if (!out || out.x <= 0) return
+    if (!out || out.x <= 0) return miss()
     const swing = a.motion.strike
     if (!service) a.fatigue = clamp(a.fatigue + 0.065 * (swing.speed / 30) ** 2 / a.ability.endurance)
     this.startFlight(i, type, quality * (swing.stability ?? 1), fly(p, localPoint(i, out)))
