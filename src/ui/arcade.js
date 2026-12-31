@@ -2,7 +2,7 @@ import { corkDirection } from '../core/strike.js'
 import { V, mirror, smooth } from '../core/math.js'
 import { matchCamera, followMatch } from '../arena/camera.js'
 import { Match } from '../core/match.js'
-import { bodyShot, onTorso, pickLanding, placement, targetArea } from '../core/placement.js'
+import { attackPlacement, attackTarget, bodyShot, onTorso, pickLanding, placement, targetArea } from '../core/placement.js'
 import { matchPose } from '../arena/matchPose.js'
 import { Paint, ice, lime, white, fire } from './paint.js'
 
@@ -23,7 +23,7 @@ export function arcade(canvas, c, engine, audio) {
     sound = true,
     previous = 0,
     clock = 0
-  let serviceFade, firstPick
+  let serviceFade, firstPick, down, lastTap
   let lastImpact = -1,
     camera
   try {
@@ -48,12 +48,13 @@ export function arcade(canvas, c, engine, audio) {
   new ResizeObserver(resize).observe(canvas)
   resize()
   function clear() {
-    pointer = preview = null
+    pointer = preview = down = lastTap = null
   }
   const serving = () => g.phase === 'serve' && !g.server
   const area = () => targetArea(serving(), g.ball.p.z)
   function aim(e) {
     if (pointer !== e.pointerId) return
+    if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12) down.drag = true
     // A short tap stays attached to the moving player until release.
     if (preview?.body && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 10) return
     const height = g.players[0].motion.plan?.point.y
@@ -87,6 +88,20 @@ export function arcade(canvas, c, engine, audio) {
     if (paused) return pause()
     if (g.phase === 'over') return reset()
     if (g.phase !== 'live' && !(g.phase === 'serve' && (g.server || !g.buffer))) return
+    // Commit on the second press. A moving camera must not shift the
+    // first world-space target, and the first tap never waits for a timer.
+    const first = lastTap
+    lastTap = null
+    if (!serving() && first && first.device === e.pointerType &&
+        e.timeStamp - first.time <= 330 &&
+        Math.hypot(e.clientX - first.x, e.clientY - first.y) <= (e.pointerType === 'touch' ? 36 : 18)) {
+      const command = g.canPreselect
+        ? { target: first.selection.target, attack: true }
+        : attackPlacement(first.selection, g.players[0].motion.plan.point.y)
+      if (command) g.input(command)
+      return
+    }
+    down = { x: e.clientX, y: e.clientY, time: e.timeStamp }
     canvas.setPointerCapture(e.pointerId)
     floorOnly = g.canPreselect
     pointer = e.pointerId
@@ -96,14 +111,19 @@ export function arcade(canvas, c, engine, audio) {
   canvas.addEventListener('pointerup', (e) => {
     if (pointer !== e.pointerId) return
     aim(e)
+    let tap
     if (serving()) {
       serviceFade = { bounds: area(), start: clock }
       g.queueServe(preview)
     } else {
       firstPick ??= clock
       g.input(preview)
+      if (!down.drag && e.timeStamp - down.time < 250) {
+        tap = { x: e.clientX, y: e.clientY, time: e.timeStamp, device: e.pointerType, selection: preview }
+      }
     }
     clear()
+    lastTap = tap
   })
   for (const event of ['pointercancel', 'lostpointercapture']) {
     canvas.addEventListener(event, (e) => {
@@ -184,11 +204,16 @@ export function arcade(canvas, c, engine, audio) {
     }
     chest = project(mirror(red.pelvis.clone().lerp(red.neck, 0.66)))
     const selected = preview ?? (g.canPreselect ? null : g.buffer)
-    const target = selected?.target ?? g.nextTarget
+    const attack = selected ? selected.attack : g.nextAttack
+    const target = selected?.target ?? (attack && g.nextTarget ? attackTarget(g.nextTarget) : g.nextTarget)
     if (selected?.body || target) {
       const [x, y] = selected?.body ? chest : project(target)
-      p.circle(x, y, 16 * u, '#07192988', lime, 2 * u)
-      p.circle(x, y, 5 * u, lime)
+      const color = attack ? fire : lime
+      p.circle(x, y, 16 * u, '#07192988', color, 2 * u)
+      if (attack) {
+        p.circle(x, y, 21 * u, null, fire, 1.5 * u)
+        center('杀', x, y, 15, white)
+      } else p.circle(x, y, 5 * u, lime)
     }
     p.gradient(bottom - 145 * u, h, '#03101b00', '#03101bb0')
     if (paused || g.phase === 'over') {

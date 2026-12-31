@@ -2,7 +2,7 @@ import { setBase } from './rhythm.js'
 import { chooseStroke } from './shotChoice.js'
 import { bodyFlight } from './bodyShot.js'
 import { saveVelocity } from './rescue.js'
-import { placement } from './placement.js'
+import { attackPlacement, placement } from './placement.js'
 import { abilities, executeSwing, exertion, pursuitSpeed, wear } from './ability.js'
 import { localPoint, readyMotion, planReception, strikeMotion, updateMotion } from './technique.js'
 import { matchPose, onStrings } from './matchPose.js'
@@ -84,6 +84,7 @@ export class Match {
     this.flight = null
     this.buffer = null
     this.nextTarget = null
+    this.nextAttack = false
     this.last = null
     const side = this.score[this.server] % 2 === 0 ? 1 : -1
     this.players.forEach((a, i) => {
@@ -116,10 +117,11 @@ export class Match {
       (this.phase === 'serve' && this.server === 1)
   }
   input(cmd) {
-    // Keep only the court position. The incoming height is unknown and
+    // Keep the raw court position and attack intent. The incoming height is unknown and
     // the opponent may still need the serve buffer for their own stroke.
     if (this.canPreselect && cmd.target) {
       this.nextTarget = cmd.target.clone()
+      this.nextAttack = !!cmd.attack
       return
     }
     if (this.phase === 'serve' && !this.server) this.hit(0, cmd)
@@ -280,9 +282,11 @@ export class Match {
     }
     planReception(runner, this.receiver, this.goal, sample(f, this.contactAt).p, choice)
     if (i && f.over && this.nextTarget) {
-      const target = this.nextTarget
+      const target = this.nextTarget, height = runner.motion.plan.point.y
+      const command = this.nextAttack ? attackPlacement({ target }, height) : placement(target, height, false)
       this.nextTarget = null
-      this.input(placement(target, runner.motion.plan.point.y, false))
+      this.nextAttack = false
+      this.input(command)
     }
     this.events.push({ id: i ? 'opponent' : 'hit', quality, type, impact, exitSpeed: f.pts[0].v.length() })
   }
@@ -481,6 +485,7 @@ export class Match {
     if (this.time >= this.flight.duration) {
       this.server = this.flight.in ? 1 - this.receiver : this.receiver
       this.nextTarget = this.buffer = null
+      this.nextAttack = false
       this.score[this.server]++
       this.phase = this.score[this.server] === 11 ? 'over' : 'point'
       this.elapsed = 0

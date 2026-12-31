@@ -66,3 +66,18 @@ export function onTorso(x, y, chest, scale) {
   const dy = (y - chest[1]) / Math.max(21, 22 * scale)
   return dx * dx + dy * dy <= 1
 }
+
+// Keep the tapped lane. The foreshortened depth is only a preference
+// within a playable smash band, even if the tap hit the tape or baseline.
+export function attackTarget(target) {
+  return target.clone().setX(clamp(target.x, 3.35, 4.55))
+}
+
+export function attackPlacement(selection, height) {
+  if (selection.body) {
+    const shot = bodyShot(height)
+    return shot?.type === 'smash' ? { ...shot, attack: true } : shot
+  }
+  if (height < 1.95) return placement(selection.target, height, false)
+  return { ...placement(attackTarget(selection.target), height, false), attack: true }
+}

@@ -2,6 +2,7 @@
 import os
 import shutil
 import sys
+import time
 from playwright.sync_api import sync_playwright
 from touch import DRAWING
 
@@ -96,7 +97,19 @@ with sync_playwright() as pw:
         wait('发球')
         page.wait_for_function('()=>impacts.length===1', timeout=90000)
         assert page.evaluate('drawing.opacity.at(-1)[1]') == 1
-        tap(525, target(0.85))
+        deep = target(0.85)
+        # Use actual input timestamps independent of slow software WebGL frames.
+        if touch:
+            start = time.time()
+            for i in range(2):
+                cdp.send('Input.dispatchTouchEvent', dict(type='touchStart', timestamp=start + i * 0.15,
+                    touchPoints=[dict(id=1, x=525 + i * 8, y=deep + i * 3)]))
+                cdp.send('Input.dispatchTouchEvent', dict(type='touchEnd', timestamp=start + i * 0.15 + 0.06,
+                    touchPoints=[]))
+        else:
+            page.mouse.dblclick(525, deep)
+        wait("杀")
+        assert page.evaluate("drawing.words.find(w=>w[0]==='杀')[2]") > deep
         page.wait_for_function('()=>drawing.rings.some(r=>r[2]>18)')
         assert page.evaluate('impacts') == [True]
         # Drag a new target across the opponent's contact.
@@ -109,6 +122,7 @@ with sync_playwright() as pw:
         page.wait_for_function('()=>impacts.length===2', timeout=90000)
         assert page.evaluate('drawing.rings.some(r=>r[2]>18)')
         assert not page.evaluate('drawing.brackets')
+        assert not page.evaluate("drawing.has('杀')")
         last = page.evaluate('drawing.corner')
         assert page.evaluate('drawing.id') > last[3]
         opacity = page.evaluate('drawing.opacity.map(pair=>pair[1])')
