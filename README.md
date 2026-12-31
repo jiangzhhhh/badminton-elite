@@ -1,8 +1,8 @@
 # AERIS 羽境
 
-## 4.0.1 · 街机羽毛球
+## 4.1.0 · 街机羽毛球
 
-[开始比赛](https://jiangzhhhh.github.io/badminton-elite/?v=4.0.1) · [离线版](https://jiangzhhhh.github.io/badminton-elite/releases/4.0.1/AERIS-4.0.1.zip)
+[开始比赛](https://jiangzhhhh.github.io/badminton-elite/?v=4.1.0) · [离线版](https://jiangzhhhh.github.io/badminton-elite/releases/4.1.0/AERIS-4.1.0.zip)
 
 横屏打开就是一场单打，先拿 11 分获胜。看准对手的位置，把球打向空当。
 
@@ -11,13 +11,13 @@
 - 右侧轻点平抽，长按松手轻吊，上滑高远，下滑扣杀。斜滑控制方向，按住时绿色圆圈显示瞄准位置。低球会自动改用平抽或挑球。
 - 金色圈提示来球落点。挥拍按钮亮起后，轻点或滑动松手即可预约本次击球，显示「已准备」后无需再按。暂停后可以查看操作或重新开始。
 
-保留旧版的 [动作实验室](https://jiangzhhhh.github.io/badminton-elite/?mode=coach&v=4.0.1) 和 [快照编辑器](https://jiangzhhhh.github.io/badminton-elite/?mode=studio&v=4.0.1)。
+保留旧版的 [动作实验室](https://jiangzhhhh.github.io/badminton-elite/?mode=coach&v=4.1.0) 和 [快照编辑器](https://jiangzhhhh.github.io/badminton-elite/?mode=studio&v=4.1.0)。
 
 ![AERIS 街机羽毛球横屏比赛](media/match.jpg)
 
 ## 旧版训练入口
 
-**[进入正手高远球实验室](https://jiangzhhhh.github.io/badminton-elite/?mode=coach&v=4.0.1)**　·　[自由对练](https://jiangzhhhh.github.io/badminton-elite/?mode=rally&v=3.2.0)　·　[正手发球](https://jiangzhhhh.github.io/badminton-elite/?mode=serve&v=3.2.0)　·　[下载离线版](https://jiangzhhhh.github.io/badminton-elite/releases/3.2.0/AERIS-3.2.0.zip)
+**[进入正手高远球实验室](https://jiangzhhhh.github.io/badminton-elite/?mode=coach&v=4.1.0)**　·　[自由对练](https://jiangzhhhh.github.io/badminton-elite/?mode=rally&v=3.2.0)　·　[正手发球](https://jiangzhhhh.github.io/badminton-elite/?mode=serve&v=3.2.0)　·　[下载离线版](https://jiangzhhhh.github.io/badminton-elite/releases/3.2.0/AERIS-3.2.0.zip)
 
 ## 3.2.0 · 跟着运动员做实验
 
