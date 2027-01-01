@@ -103,3 +103,31 @@ test('net kills lead with the grip, snap at contact and recover smoothly through
     assert.equal(g.phase, 'point')
   }
 })
+
+test('forehand and backhand kills draw the forearm and racket back relative to the elbow', () => {
+  for (const lane of [-1.45, 0.6]) {
+    const g = netFeed(0, 1.6, lane)
+    g.input({ type: 'drop', target: V(1, 0.022, 0), charge: 0.68 })
+    const normal = g.players[0].motion.strike.normal
+    function sample(left) {
+      while (g.contactAt - g.time > left + 1e-8) {
+        g.step(Math.min(1 / 240, g.contactAt - g.time - left))
+      }
+      const { arm: [, elbow, wrist], bat, roll } = matchPose(g, 0, false)
+      return {
+        grip: wrist.clone().sub(elbow).dot(normal),
+        head: bat.p.clone().sub(wrist).dot(normal),
+        roll,
+      }
+    }
+    const guard = sample(0.16)
+    const drawn = sample(0.083)
+    const release = sample(0.017)
+    assert.ok(drawn.grip < guard.grip - 0.05)
+    assert.ok(drawn.head < guard.head - 0.12)
+    assert.ok(drawn.roll * Math.sign(lane) < -0.2)
+    assert.ok(release.grip > drawn.grip + 0.03)
+    assert.ok(release.head > drawn.head + 0.12)
+    assert.ok(Math.abs(release.roll) < 0.01)
+  }
+})

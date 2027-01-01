@@ -521,14 +521,26 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   if (charging && game.receiver === i && game.phase === 'live') wrist.y += 0.06 * (1 - load)
   const normal = V(1, shot === 'smash' ? -0.28 : 0.16, -0.8 * (1 - extension) * load + 0.64 * follow * load)
   if (swing) normal.lerp(swing.normal, load * extension * (1 - follow))
+  // Fold the forearm about the leading elbow, then let the grip go
+  // first. A late command only gets the preparation there is time for.
+  const cock = net?.kill ? load * form.kill * smooth(t, -0.17, -0.085) : 0
+  const fold = cock * (1 - smooth(t, -0.088, -0.021))
+  const lag = cock * (1 - smooth(t, -0.072, -0.016))
+  if (fold) {
+    const [, elbow, hand] = limb(b.r, wrist, elbowGuide(b, wrist, 1, pole))
+    const fore = hand.sub(elbow)
+    const hinge = V().crossVectors(fore, V(-1, 0, 0)).normalize()
+    wrist.copy(elbow).add(fore.applyAxisAngle(hinge, 0.32 * fold))
+    pole.lerp(elbow.sub(b.r), fold)
+  }
   if (net?.kill) {
     // Reach with the grip first. Rotate through contact about the grip
     // with angular speed v/r, then brake within a short follow-through.
     const span = t < 0 ? 0.76 : 0.46
-    const angle = span * Math.tanh(t * swing.speed / (SHAFT * span))
+    const angle = span * Math.tanh(t * swing.speed / (SHAFT * span)) - (frontBack ? 0.33 : 0.22) * lag
     const axis = V().crossVectors(direction, swing.normal).normalize()
     const arc = direction.clone().applyAxisAngle(axis, angle)
-    const weight = load * smooth(t, -0.118, -0.032) * (1 - smooth(t, 0.025, 0.16))
+    const weight = load * smooth(t, -0.159, -0.071) * (1 - smooth(t, 0.025, 0.16))
     d.lerp(arc, weight).normalize()
     normal.lerp(swing.normal.clone().applyAxisAngle(axis, angle), weight)
   }
@@ -585,6 +597,7 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   const roll = back
     ? load * (0.57 * (1 - smooth(t, -0.084, 0)) - 0.48 * smooth(t, 0, 0.077))
     : high ? load * (0.68 * smooth(t, 0, 0.084) * (1 - reset) - 0.37 * arch)
+    : net?.kill ? -side * 0.28 * lag
     : side * load * (form.brush * 0.49 + form.scoop * 0.62 + form.punch * 0.28)
       * (0.62 * smooth(t, 0.004, 0.083) - 0.42 * (1 - smooth(t, -0.097, -0.004)))
   // A short recoil against the face normal, followed by damped flex.
