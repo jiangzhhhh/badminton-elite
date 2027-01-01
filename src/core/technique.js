@@ -60,6 +60,8 @@ export function planReception(a, i, goal, meet, choice, pace = 0) {
   a.motion.strike = null
   a.motion.plan = {
     style: stroke.style,
+    highNet: stroke.highNet,
+    wrap: stroke.wrap,
     pace,
     backhand: stroke.backhand,
     cross,
@@ -302,7 +304,7 @@ function stepFeet(m, p, v, dt) {
     const line = m.plan.backhand ? m.plan.point.clone().sub(p) : m.plan.travel
     const angle = clamp(Math.atan2(line.z, line.x), -0.92, 0.92)
     // Turn the racket shoe down the approach line and keep it clear of the net.
-    const reach = 0.56 + 0.12 * m.form.late
+    const reach = 0.56 + 0.12 * m.form.late - 0.17 * m.form.kill
     const to = shoe(m.plan.goal, 1, reach * Math.cos(angle), 0.145 + 0.49 * Math.sin(angle))
     // A late plant can only reach as far as the hips will travel
     // before the heel lands. Never pull the support shoe along with it.
@@ -493,7 +495,7 @@ export function updateMotion(g, i, dt) {
   const net = incoming && m.plan.net
   const check = net ? Math.sin(Math.PI * clamp((0.47 - left) / 0.19)) : 0
   m.check = check
-  const lunge = m.style === 'low' || m.style === 'net' ? m.load * smooth(t, -0.32, -0.03) : 0
+  const lunge = m.style === 'low' || m.style === 'net' ? m.load * smooth(t, -0.32, -0.03) * (1 - 0.76 * m.form.kill) : 0
   m.reach = lerp(m.reach, lunge, clamp(24 * dt))
   m.landing += dt
   m.hop = 0
@@ -621,7 +623,7 @@ export function updateMotion(g, i, dt) {
   m.cushion = lerp(m.cushion ?? 0, sink, 1 - Math.exp(-32 * dt))
   const form = m.form
   const brace = smooth(t, -0.32, -0.085) * (1 - smooth(t, 0.055, 0.28)) * m.load
-  m.dip += (0.135 + 0.045 * form.late) * m.cushion
+  m.dip += (0.135 + 0.045 * form.late) * m.cushion * (1 - 0.8 * form.kill)
     + brace * (0.105 * form.scoop + 0.097 * form.block)
     + 0.038 * (m.touchdown ?? 0) * smooth(m.landing, 0, 0.065) * (1 - smooth(m.landing, 0.09, 0.23))
   const stride = clamp((m.feet[1].x - m.feet[0].x) * m.drive.x +

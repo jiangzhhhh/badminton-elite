@@ -22,12 +22,12 @@ export function updateForm(g, i, dt, p) {
   const high = reading && plan.style === 'overhead'
   const k = 1 - Math.exp(-dt * (reading ? 28 : 13))
   f.late = lerp(f.late, late, k)
-  f.brush = lerp(f.brush, net && shot === 'drop' ? smooth(y, 0.83, 1.32) * (1 - 0.65 * late) : 0, k)
-  f.kill = lerp(f.kill, net && (shot === 'smash' || shot === 'drive') ? smooth(y, 1.54, 1.94) : 0, k)
+  f.brush = lerp(f.brush, net && !plan.kill && shot === 'drop' ? smooth(y, 0.83, 1.32) * (1 - 0.65 * late) : 0, k)
+  f.kill = lerp(f.kill, net && plan.kill ? 1 : 0, k)
   f.scoop = lerp(f.scoop, shot === 'lift' ? Math.max(low, late * 0.74) : 0, k)
   f.block = lerp(f.block, defence, k)
   f.punch = lerp(f.punch, shot === 'drive' ? defence : 0, k)
-  f.around = lerp(f.around, high ? smooth(-plan.point.z, 0.42, 1.65) *
+  f.around = lerp(f.around, high ? Math.max(plan.wrap ?? 0, smooth(-plan.point.z, 0.42, 1.65)) *
     (1 - 0.45 * late) : 0, k)
 }
 
@@ -51,10 +51,14 @@ export function shapeStroke(stroke, f, side, t, frontBack) {
   stroke.shaft.lerp(V(0.69, -0.68, 0.28 * side), scoop)
   stroke.finish.lerp(V(0.48, 0.21, 0.03), scoop)
   stroke.finishShaft.lerp(V(0.36, 0.88, -side * 0.24), scoop)
-  stroke.hand.lerp(V(0.38, 0.27, 0.15 * side), kill)
+  // High guard, lead with the handle, then snap the head down. Leave
+  // the final centimetres to the same moving-string solver on either side.
+  stroke.hand.lerp(V(0.38, 0.32, 0.15 * side), kill)
+  stroke.extension = lerp(stroke.extension, smooth(t, -0.108, -0.014), kill)
+  stroke.finish.lerp(V(0.47, 0.045, 0.09 * side), kill)
   stroke.shaft.lerp(V(0.21, 0.96, 0.16 * side), kill)
   stroke.finishShaft.lerp(V(0.88, -0.42, -0.15 * side), kill)
-  stroke.follow = lerp(stroke.follow, smooth(t, 0.012 + 0.042 * scoop, 0.155 + 0.074 * scoop), Math.max(scoop, kill, compact))
+  stroke.follow = lerp(stroke.follow, smooth(t, 0.012 + 0.042 * scoop, 0.155 + 0.074 * scoop - 0.052 * kill), Math.max(scoop, kill, compact))
   if (!frontBack) stroke.free.lerp(V(-0.5, 0.07, -0.29), Math.max(scoop, brush))
   stroke.free.lerp(V(-0.14, -0.27, -0.35), compact)
   stroke.extension = lerp(stroke.extension, lead * (1 - 0.32 * prep), brush * prep)

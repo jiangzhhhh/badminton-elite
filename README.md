@@ -1,8 +1,8 @@
 # BADMINTON
 
-## 4.20.0 · 羽毛球单打
+## 4.21.0 · 羽毛球单打
 
-[开始比赛](https://jiangzhhhh.github.io/badminton-elite/?v=4.20.0) · [离线版](https://jiangzhhhh.github.io/badminton-elite/releases/4.20.0/BADMINTON-4.20.0.zip)
+[开始比赛](https://jiangzhhhh.github.io/badminton-elite/?v=4.21.0) · [离线版](https://jiangzhhhh.github.io/badminton-elite/releases/4.21.0/BADMINTON-4.21.0.zip)
 
 横屏打开就是一场单打，先拿 11 分获胜。左侧网柱挂着 LED 计分屏，左边青色数字是你的分数，右边橙色数字是对手的分数。看准对手的位置，把球打向空当。
 
@@ -14,26 +14,26 @@
 - 对手出拍后，来球高度足够时可以直接点对手上身打追身球。击球点高时追身杀，中等高度时追身抽。点地面可改回普通落点。
 - 单击照常选点。回合中在同一位置快速点两下可主动杀球，橙色四角向内收拢，标记保持在点击处。可以直接杀向后场，目标太靠网时会根据击球高度和距离调整实际出球，留出过网空间。可在对手触球前预选，来球太低时恢复普通选点。高球到位后自动优先跳杀。
 - 在后场迎到高球时，提前点对方网前可打出劈吊。引拍和杀球相似，触球时斜切，球快速出拍后减速下坠。
-- 运动员自动跑位。网前优先轻吊，后场优先打深球，中场根据来球高度选择扣杀、平抽或挑球。绿色圆点是目标，实际落点会受击球质量影响。
-- 网前抢到高点时，点近网可搓球，点中场可扑球。被迫低位起球时，角色会沉髋兜球、延后回蹬。搓球后的翻滚是羽球朝向的视觉模拟。
+- 运动员自动跑位。网前抢高扑球、低位轻放，后场优先打深球，中场根据来球高度选择扣杀、平抽或挑球。绿色圆点是目标，实际落点会受击球质量影响。
+- 守在网前遇到冒高球时，点前场或中场会自动扑球，点后场仍可打深。球贴近网带时，点近网会搓放。被迫低位起球时，角色会沉髋兜球、延后回蹬。搓球后的翻滚是羽球朝向的视觉模拟。
 - 快速追身球优先用反手护住身体，挡网和抽挡的随挥幅度不同。侧向截击时可并跳突击，后场头顶进攻时侧屈、换腿落地。
 - 对手出拍前，角色会压低重心准备分腿启动。长距离横移用交叉步，上网抢高点时提前制动，给球拍留出空间。击球后蹬回中场，略偏向出球一侧防守直线。
 - 双方都会追球。遇到低而远的来球，运动员可能失衡伸拍或鱼跃救球。扑地后需要滑行、撑地起身，下一拍回位会慢一些。
 - 双方发球和回球都需要球头接触拍线。系统用拍面朝向、拍头速度和来球速度计算反弹，触拍后的震动随冲量变化。
-- 左后场来球时，有时间绕到位就用正手头顶球，来不及绕位时转身打反手。支撑脚落地和躯干转动会影响反手发力。
+- 左后场来球时，角色会估算移动后球和头部的横向距离。球在头顶附近时侧屈用正手绕头打，来不及覆盖外侧时转身打反手。支撑脚落地和躯干转动会影响反手发力。
 - 双方使用相同的基础能力、启动延迟和接球范围。选定落点后，双方按照同一套规则决定球路和发力。
 - 正反手力量、跑动和体能会影响回球。提前到位、稳住身体更容易打深，急停或伸手救球时方向更难控制。连续折返、起跳和重击会消耗体力。疲劳时架拍变低、回位变慢，分间休息可以恢复部分体力。
 - 扣杀爆响随出球瞬间的球速变化。
 - 底线镜头在发球时拉近，网前对拉时进一步推近。遇到高远球或球员退向后场时，镜头自动拉远。按住选点时镜头锁定，松开后恢复跟随。
 - 双指轻点或鼠标右键暂停，轻点继续。比赛结束后轻点再来一局。
 
-保留旧版的 [动作实验室](https://jiangzhhhh.github.io/badminton-elite/?mode=coach&v=4.20.0) 和 [快照编辑器](https://jiangzhhhh.github.io/badminton-elite/?mode=studio&v=4.20.0)。
+保留旧版的 [动作实验室](https://jiangzhhhh.github.io/badminton-elite/?mode=coach&v=4.21.0) 和 [快照编辑器](https://jiangzhhhh.github.io/badminton-elite/?mode=studio&v=4.21.0)。
 
 ![BADMINTON 横屏比赛](media/match.jpg)
 
 ## 旧版训练入口
 
-**[进入正手高远球实验室](https://jiangzhhhh.github.io/badminton-elite/?mode=coach&v=4.20.0)**　·　[自由对练](https://jiangzhhhh.github.io/badminton-elite/?mode=rally&v=3.2.0)　·　[正手发球](https://jiangzhhhh.github.io/badminton-elite/?mode=serve&v=3.2.0)　·　[下载离线版](https://jiangzhhhh.github.io/badminton-elite/releases/3.2.0/AERIS-3.2.0.zip)
+**[进入正手高远球实验室](https://jiangzhhhh.github.io/badminton-elite/?mode=coach&v=4.21.0)**　·　[自由对练](https://jiangzhhhh.github.io/badminton-elite/?mode=rally&v=3.2.0)　·　[正手发球](https://jiangzhhhh.github.io/badminton-elite/?mode=serve&v=3.2.0)　·　[下载离线版](https://jiangzhhhh.github.io/badminton-elite/releases/3.2.0/AERIS-3.2.0.zip)
 
 ## 3.2.0 · 跟着运动员做实验
 

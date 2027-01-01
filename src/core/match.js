@@ -89,6 +89,22 @@ function smashAim(p, target, margin) {
   return best
 }
 
+// Aim through the cork with a short, fast punch. Move an impossibly
+// steep target deeper in its own lane until the shot clears the tape.
+function netKillAim(p, target) {
+  const end = target.clone()
+  const pace = 16 + 7 * smooth(p.y, 1.72, 2.23)
+  for (let n = 0; n < 14; n++) {
+    const time = Math.expm1(0.19 * p.distanceTo(end)) / (0.19 * pace)
+    const v = aim(p, end, time)
+    const f = fly(p, v)
+    if (f.over && f.cross.clearance > 0.065 && v.y < 0) return v
+    end.x += Math.sign(end.x) * 0.24
+    if (Math.abs(end.x) > COURT.end - 0.1) break
+  }
+  return null
+}
+
 function returnType(type, height) {
   if (height < 1.12 && type !== 'drop') return 'lift'
   if (height < 1.88 && type === 'smash') return 'drive'
@@ -194,9 +210,15 @@ export class Match {
     const aimed = body && bodyFlight(localPoint(i, p), localPoint(i, opponent.p),
       localPoint(i, opponent.vel), type, margin)
     const sliced = cut && type === 'drop' && !body ? sliceAim(p, end) : null
-    const desired = cmd.attack && !body && type === 'smash' ? smashAim(p, end, Math.max(0.23, margin))
-      : sliced ? sliced.velocity : aimed ? localPoint(i, aimed.pts[0].v)
-      : delivery(p, end, type, 0.6 + 0.4 * cmd.charge, Math.max(safety, margin)).pts[0].v
+    const kill = !service && m.plan.highNet && !m.save && !body &&
+      ['drop', 'drive', 'smash'].includes(type) && netKillAim(p, end)
+    if (!service) m.plan.kill = !!kill
+    let desired
+    if (kill) desired = kill
+    else if (cmd.attack && !body && type === 'smash') desired = smashAim(p, end, Math.max(0.23, margin))
+    else if (sliced) desired = sliced.velocity
+    else if (aimed) desired = localPoint(i, aimed.pts[0].v)
+    else desired = delivery(p, end, type, 0.6 + 0.4 * cmd.charge, Math.max(safety, margin)).pts[0].v
     const request = planSwing(localPoint(i, v), localPoint(i, desired))
     if (sliced) request.slice = sliced.slice
     request.incoming = localPoint(i, v)
@@ -224,9 +246,9 @@ export class Match {
             0.5 * Math.max(0, 1.35 - p.y) -
             0.22 * Math.abs(this.time - this.beat)
         )
-    const type = service ? 'serve' : returnType(cmd.type, p.y)
     if (!service && (!a.motion.plan || a.motion.plan.miss)) return
     if (!a.motion.strike) this.prepare(i, cmd)
+    const type = service ? 'serve' : a.motion.plan?.kill ? 'smash' : returnType(cmd.type, p.y)
     const candidate = { motion: { ...a.motion } }
     strikeMotion(candidate, i, p, type)
     const posed = matchPose(this, i, false, candidate.motion)
@@ -239,7 +261,7 @@ export class Match {
     }
     if (!onStrings(posed.bat, candidate.motion.point)) return miss()
     // Sample the incoming swing only, excluding the post-impact vibration.
-    const dt = 0.00001
+    const dt = 1 / 48000
     const prior = matchPose(this, i, false, { ...candidate.motion, age: -dt })
     const velocity = posed.bat.p.clone().sub(prior.bat.p).multiplyScalar(1 / dt)
     const out = rebound(localPoint(i, this.ball.v), posed.bat.n, velocity)
@@ -280,17 +302,28 @@ export class Match {
     const speed = pursuitSpeed(runner)
     let choice
     for (const q of f.pts) {
-      if (q.t < this.beat || s * q.p.x < 0.08 || q.p.y < 0.17 || q.p.y > 2.5) continue
-      // Keep a low scoop or tight net interception as a last resort.
-      const emergency = s * q.p.x < 0.38 || q.p.y < 0.36
+      const depth = s * q.p.x
+      if (depth < 0.08 || q.p.y < 0.17 || q.p.y > 2.5) continue
+      // A player already guarding the tape can intercept a loose reply
+      // before its apex, as soon as the cork is on the receiver's side.
+      const guarding = Math.abs(runner.p.x) < 2.65 && depth < 1.6 && depth >= 0.18 && q.p.y <= 2.24
+      if (q.t < this.beat && !guarding) continue
       // Leave space to round the head if there is time to get outside
       // the shuttle. Otherwise intercept on the racket foot, across the body.
       const around = Math.hypot(q.p.x + s * 0.55 - runner.p.x, q.p.z + s * 0.24 - runner.p.z)
+      // Reserve time for braking and loading. Spend the remaining travel
+      // budget on depth first, then estimate the lateral gap at contact.
+      const travel = speed * Math.max(0, q.t - reaction - 0.51)
+      const retreat = q.p.x + s * 0.55 - runner.p.x
+      const lateralReach = Math.sqrt(Math.max(0, travel * travel - retreat * retreat))
       const shot = chooseStroke(s * q.p.x, q.p.y, -s * q.p.z,
-        -s * (q.p.z - runner.p.z), q.t - reaction - around / speed, s * q.v.x)
+        -s * (q.p.z - runner.p.z), q.t - reaction - around / speed, s * q.v.x, lateralReach)
       const dx = q.p.x + s * shot.forward - runner.p.x,
         dz = q.p.z + s * shot.across - runner.p.z
       const gap = Math.max(0, Math.hypot(dx, dz) - Math.max(0, q.t - reaction - 0.08) * speed - 0.44)
+      const intercept = guarding && shot.highNet && gap < 0.05 && q.t > reaction + 0.08
+      if (q.t < this.beat && !intercept) continue
+      const emergency = (depth < 0.38 && !intercept) || q.p.y < 0.36
       const cost = (emergency ? 1.2 : 0) + gap * 3 + Math.abs(q.p.y - 2.16) * 0.7 + q.t * 0.4
       if (cost < best) {
         best = cost
@@ -306,8 +339,9 @@ export class Match {
       this.goal = V(s * clamp(s * end.x + 0.55, 0.55, 6.64), 0, clamp(end.z, -2.94, 2.94))
       this.beat = f.duration
     } else this.beat = bestTime
+    const netKill = !!a.motion.plan?.kill
     const tumble = type === 'drop' ? (a.motion.plan?.backhand ? -1 : 1) * a.motion.form.brush : 0
-    this.last = { type, i, quality, incoming: this.ball.v.clone(), tumble }
+    this.last = { type, i, quality, incoming: this.ball.v.clone(), tumble, netKill }
     this.contactAt = this.beat
     // With constant shuttle mass, the velocity change gives a common
     // impulse scale for the racket response and sound, including blocks.
@@ -462,6 +496,10 @@ export class Match {
     // a court tap determine the actual shot and effort on both halves.
     const target = targetFor({ type, side }, service, this.ball.p.z)
     if (service) return placement(target, this.ball.p.y, true)
+    if (this.players[1].motion.plan.highNet) {
+      target.x = 1.45
+      return placement(target, this.players[1].motion.plan.point.y, false)
+    }
     if (type === 'drive') target.x = 2.5 + 2.45 * r()
     return placement(target, this.players[1].motion.plan.point.y, false)
   }

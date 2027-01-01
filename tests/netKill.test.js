@@ -1,0 +1,74 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Match, delivery } from '../src/core/match.js'
+import { matchPose, onStrings } from '../src/core/matchPose.js'
+import { readyMotion, localPoint } from '../src/core/technique.js'
+import { V } from '../src/core/math.js'
+import { placement } from '../src/core/placement.js'
+import { feed } from './feed.js'
+
+function netFeed(i, depth, lane) {
+  const g = new Match(() => 0.5)
+  g.server = 1 - i
+  g.reset()
+  const a = g.players[i]
+  a.p.copy(localPoint(i, V(-1.35)))
+  a.motion = readyMotion(i, a, false)
+  g.ball.p = localPoint(i, V(4, 2.3))
+  g.startFlight(1 - i, 'drop', 1, delivery(g.ball.p, localPoint(i, V(-depth, 0.022, lane)), 'drop', 0.95))
+  return g
+}
+
+function play(g, i) {
+  const point = g.players[i].motion.plan.point.clone()
+  for (let n = 0; n < 250 && g.rally === 1; n++) g.step(1 / 120)
+  assert.equal(g.rally, 2)
+  assert.ok(onStrings(matchPose(g, i, false).bat, point))
+  assert.ok(g.flight.in)
+}
+
+for (const i of [0, 1]) test(`player ${i} kills loose replies on both sides with a short downward stroke`, () => {
+  for (const lane of [-1.45, 0.6]) {
+    const g = netFeed(i, 1.6, lane)
+    if (!i) g.input(placement(V(1, 0.022, 0), g.meet.y, false))
+    play(g, i)
+    assert.ok(g.last.netKill)
+    assert.ok(g.players[i].motion.form.kill > 0.8)
+    assert.ok(g.flight.pts[0].v.y < -6)
+    assert.ok(g.flight.duration < 0.4)
+  }
+})
+
+test('a low net tap stays soft, and changing to a deep target cancels a kill', () => {
+  const low = netFeed(0, 1, 0.6)
+  low.input(placement(V(1, 0.022, 0), low.meet.y, false))
+  play(low, 0)
+  assert.equal(low.last.type, 'drop')
+  assert.ok(!low.last.netKill && low.flight.pts[0].v.y > 0)
+  const g = netFeed(0, 1.6, 0.6)
+  g.input(placement(V(1, 0.022, 0), g.meet.y, false))
+  assert.ok(g.players[0].motion.plan.kill)
+  g.input(placement(V(6, 0.022, 0), g.meet.y, false))
+  play(g, 0)
+  assert.equal(g.last.type, 'clear')
+  assert.equal(g.last.netKill, false)
+})
+
+test('same high left corner allows a lateral bend before resorting to backhand', () => {
+  for (const z of [0.45, 0.96]) {
+    const g = new Match(() => 0.5)
+    g.server = 1
+    g.reset()
+    g.phase = 'live'
+    const a = g.players[0]
+    a.p.z = z
+    a.motion = readyMotion(0, a, false)
+    feed(g, { type: 'clear', charge: 0.6, target: V(6.3, 0.022, -2.25) })
+    g.input(placement(V(5.7, 0.022, 1.2), g.meet.y, false))
+    assert.equal(a.motion.plan.style, z === 0.45 ? 'overhead' : 'backhandOverhead')
+    while (g.contactAt - g.time > 0.2) g.step(1 / 120)
+    if (z === 0.45) assert.ok(matchPose(g, 0, false).spine.z < -0.22)
+    play(g, 0)
+    assert.equal(a.motion.backhand, z === 0.96)
+  }
+})
