@@ -72,3 +72,34 @@ test('same high left corner allows a lateral bend before resorting to backhand',
     assert.equal(a.motion.backhand, z === 0.96)
   }
 })
+
+test('net kills lead with the grip, snap at contact and recover smoothly through scoring', () => {
+  const dt = 1 / 240
+  for (const lane of [-1.45, 0.6]) {
+    const g = netFeed(0, 1.6, lane)
+    g.input({ type: 'drop', target: V(1, 0.022, 0), charge: 0.68 })
+    let before, peakGrip = 0
+    while (g.rally === 1 && g.phase === 'live') {
+      const left = g.contactAt - g.time
+      before = matchPose(g, 0, false)
+      g.step(left > 0 ? Math.min(dt, left) : dt)
+      if (left < 0.13 && left > 0.03) {
+        peakGrip = Math.max(peakGrip, before.arm[2].distanceTo(matchPose(g, 0, false).arm[2]) / dt)
+      }
+    }
+    assert.ok(g.last.netKill)
+    let pose = matchPose(g, 0, false)
+    const speed = pose.bat.p.distanceTo(before.bat.p) / dt
+    const grip = pose.arm[2].distanceTo(before.arm[2]) / dt
+    assert.ok(peakGrip > grip && speed > peakGrip * 2)
+    assert.ok(pose.bat.d.angleTo(before.bat.d) > 0.06)
+    for (let frame = 1; frame <= 60; frame++) {
+      g.step(dt)
+      const next = matchPose(g, 0, false)
+      assert.ok(next.pelvis.distanceTo(pose.pelvis) < 0.025, 'pelvis jump at ' + frame)
+      if (frame >= 6) assert.ok(next.bat.p.distanceTo(pose.bat.p) / dt < speed * 0.75, 'second swing at ' + frame)
+      pose = next
+    }
+    assert.equal(g.phase, 'point')
+  }
+})

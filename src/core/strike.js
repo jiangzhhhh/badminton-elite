@@ -21,10 +21,10 @@ export function planSwing(incoming, desired) {
   return { normal, speed: clamp(speed, 0.45, 48) }
 }
 
-export function netHead(stroke, target, age, brush = 0, scoop = 0, kill = 0) {
+export function netHead(stroke, target, age, brush = 0, scoop = 0) {
   const { normal, speed } = stroke
   // Check the net stroke after impact so the grip cannot chase the outgoing cork.
-  const travel = age < 0 ? 0.19 + 0.055 * scoop : 0.028 + 0.083 * scoop + 0.065 * kill
+  const travel = age < 0 ? 0.19 + 0.055 * scoop : 0.028 + 0.083 * scoop
   const head = target.clone().addScaledVector(normal, travel * Math.tanh(speed * age / travel))
   // Slice across the cork tangent to the bed, never adding normal impulse.
   const tangent = V(normal.z, 0, -normal.x).normalize()

@@ -555,6 +555,9 @@ export function updateMotion(g, i, dt) {
     for (const foot of m.feet) foot.y = ANKLE
     m.next = Math.abs(v.z) > Math.abs(v.x) ? Number(v.z > 0) : Number(v.x < 0)
   }
+  // Let the legs unload after a scored kill even though world motion stops.
+  const settling = m.strike?.kill && (g.phase === 'point' || g.phase === 'over')
+  const legSpeed = settling ? a.vel.length() * (1 - smooth(g.elapsed, 0, 0.115)) : v.length()
   const compression =
     overhead * (0.04 + 0.1 * smooth(t, -0.46, -0.35)) * (1 - smooth(t, -jumpLead - 0.115, -jumpLead))
   m.dip =
@@ -563,10 +566,11 @@ export function updateMotion(g, i, dt) {
     0.074 * check +
     0.048 * m.stride +
     compression +
-    0.028 * smooth(v.length(), 0.4, 3.3)
+    0.028 * smooth(legSpeed, 0.4, 3.3)
   const speed = v.length()
   const returning = g.phase === 'live' && !incoming && !m.save && m.style !== 'serve'
-  const pushBack = returning && m.style === 'net' && t >= 0.075 && t < 0.27
+  // Finish the same loaded step when a winner lands during the push-off.
+  const pushBack = (returning || (!incoming && m.strike?.kill)) && m.style === 'net' && t >= 0.075 && t < 0.27
   const opening = incoming && g.time > 0.104 && g.time < 0.232 && m.plan.travel.length() > 0.65
   const approaching = incoming && m.plan.net && left > 0.22
   // Blend the lean and arm counter-swing separately from foot contacts.
@@ -578,6 +582,9 @@ export function updateMotion(g, i, dt) {
   m.pressure = lerp(m.pressure ?? 0, pressure, 1 - Math.exp(-15 * dt))
   const freeTurn = smooth(Math.abs(t), 0.105, 0.34) * (1 - m.load)
   if (m.style === 'net' && m.backhand) m.hip += 0.58 * m.load * smooth(t, -0.36, -0.085)
+  // A small hip drive leads the racket shoulder on either side.
+  if (m.style === 'net') m.hip += (m.backhand ? -1 : 1) * m.load * m.form.kill *
+    (-0.14 + 0.22 * smooth(t, -0.19, -0.045))
   m.hip += freeTurn * (0.85 * m.gait - 0.76 * m.drive.z)
   // Retain the angular velocity of the pelvis when switching from
   // running to hitting. Release to the authored drive before contact.
@@ -599,7 +606,7 @@ export function updateMotion(g, i, dt) {
   // Sink on deceleration, then extend the support leg on exit.
   balanceStep(m, p, v, dt)
   m.dip += 0.092 * m.prepareSplit + m.balance.knee.value + 0.035 * m.brake - 0.048 * m.push
-    + 0.036 * travel * (1 - m.stride)
+    + 0.036 * (free ? smooth(legSpeed, 0.4, 3.5) : 0) * (1 - m.stride)
   const open = smooth(Math.abs(t), 0.09, 0.23)
   m.dip += open * (0.063 * m.rhythm.cut + 0.071 * m.rhythm.pace + 0.042 * m.rhythm.advance)
   if (m.takeoff) m.step = m.takeoff.parallel ? 'sideJump' : 'scissor'

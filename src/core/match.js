@@ -233,6 +233,7 @@ export class Match {
     if (!m.plan?.request || m.plan.miss) return
     const point = this.time >= this.contactAt ? localPoint(i, this.ball.p) : m.plan.point
     m.strike = executeSwing(m.plan.request, a, point, sign(i))
+    m.strike.kill = m.plan.kill
   }
   hit(i, cmd) {
     const a = this.players[i], p = this.ball.p

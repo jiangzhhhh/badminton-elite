@@ -277,7 +277,7 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
     stroke.finish.lerp(V(0.38, -0.055, 0.04), 0.71 * rush)
   }
   const swing = m.strike
-  const softForehand = !!swing && !back && !high && side > 0 && shot === 'drop'
+  const softForehand = !!swing && !swing.kill && !back && !high && side > 0 && shot === 'drop'
   const net = m.style === 'net' && swing
   if (net && !frontBack) {
     stroke.extension = smooth(t, -0.155, -0.035)
@@ -382,7 +382,7 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   if (rescue) b = saveTrunk(f, b, m.save, rescue)
   // A bent arm can still put the strings on the cork. Keep the shaft off
   // the shoulder-to-cork line unless a full extension is necessary.
-  const ray = (net ? netHead(net, target, t, side * form.brush, form.scoop, form.kill) : target.clone()).sub(b.r)
+  const ray = (net && !net.kill ? netHead(net, target, t, side * form.brush, form.scoop) : target.clone()).sub(b.r)
   // Release the world-space target once the shuttle leaves the strings.
   if (high && t > 0) ray.lerp(V(0.5, 0.97, 0.12), smooth(t, 0, 0.105))
   const distance = ray.length()
@@ -521,6 +521,17 @@ export function matchPose(game, i, charging, m = game.players[i].motion) {
   if (charging && game.receiver === i && game.phase === 'live') wrist.y += 0.06 * (1 - load)
   const normal = V(1, shot === 'smash' ? -0.28 : 0.16, -0.8 * (1 - extension) * load + 0.64 * follow * load)
   if (swing) normal.lerp(swing.normal, load * extension * (1 - follow))
+  if (net?.kill) {
+    // Reach with the grip first. Rotate through contact about the grip
+    // with angular speed v/r, then brake within a short follow-through.
+    const span = t < 0 ? 0.76 : 0.46
+    const angle = span * Math.tanh(t * swing.speed / (SHAFT * span))
+    const axis = V().crossVectors(direction, swing.normal).normalize()
+    const arc = direction.clone().applyAxisAngle(axis, angle)
+    const weight = load * smooth(t, -0.118, -0.032) * (1 - smooth(t, 0.025, 0.16))
+    d.lerp(arc, weight).normalize()
+    normal.lerp(swing.normal.clone().applyAxisAngle(axis, angle), weight)
+  }
   if (swing && !net) {
     // Rotate the shaft through the planned contact about the grip. Blend
     // out to the ordinary wind-up and follow-through away from impact.
